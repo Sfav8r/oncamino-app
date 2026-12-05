@@ -9,16 +9,16 @@ jobs:
   testflight:
     runs-on: macos-latest
     env:
-      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      ASC_KEY_ID: ${{ secrets.APPSTORE_KEY_ID || secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID || secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.APPSTORE_P8 || secrets.ASC_KEY_P8 }}
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
     steps:
       - name: Check the Apple keys are set
         id: keys
         run: |
           if [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ] || [ -z "$ASC_KEY_P8" ] || [ -z "$APPLE_TEAM_ID" ]; then
-            echo "Apple keys not set yet (ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8, APPLE_TEAM_ID). Skipping the iPhone build."
+            echo "Apple keys not set yet (APPSTORE_KEY_ID, APPSTORE_ISSUER_ID, APPSTORE_P8, APPLE_TEAM_ID). Skipping the iPhone build."
             echo "ok=false" >> "$GITHUB_OUTPUT"
           else
             echo "ok=true" >> "$GITHUB_OUTPUT"
