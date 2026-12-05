@@ -76,7 +76,10 @@
 	</array>
 	<key>WKAppBoundDomains</key>
 	<array>
+		<string>oncamino.app</string>
 		<string>theslowluxurylife.com</string>
 	</array>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 </dict>
 </plist>

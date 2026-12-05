@@ -5,9 +5,14 @@
   "appendUserAgent": "OnCaminoApp/1.0",
   "backgroundColor": "#011F40",
   "server": {
-    "url": "https://theslowluxurylife.com/live-camino-francais-map/?app=1",
+    "url": "https://oncamino.app/?app=1",
     "errorPath": "index.html",
-    "allowNavigation": ["theslowluxurylife.com", "*.theslowluxurylife.com"]
+    "allowNavigation": [
+      "oncamino.app",
+      "*.oncamino.app",
+      "theslowluxurylife.com",
+      "*.theslowluxurylife.com"
+    ]
   },
   "android": {
     "useLegacyBridge": true
@@ -17,7 +22,15 @@
     "limitsNavigationsToAppBoundDomains": true
   },
   "plugins": {
-    "SplashScreen": { "launchShowDuration": 1500, "backgroundColor": "#011F40", "showSpinner": false },
-    "StatusBar": { "style": "DARK", "backgroundColor": "#011F40", "overlaysWebView": false }
+    "SplashScreen": {
+      "launchShowDuration": 1500,
+      "backgroundColor": "#011F40",
+      "showSpinner": false
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#011F40",
+      "overlaysWebView": false
+    }
   }
 }

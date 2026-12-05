@@ -7,7 +7,7 @@ on:
       refresh:
         description: Fetch the latest app project from the website first
         type: boolean
-        default: true
+        default: false
 permissions:
   contents: write
 env:
