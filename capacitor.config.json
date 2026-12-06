@@ -3,7 +3,7 @@
   "appName": "OnCamino",
   "webDir": "www",
   "appendUserAgent": "OnCaminoApp/1.0",
-  "backgroundColor": "#011F40",
+  "backgroundColor": "#14284B",
   "server": {
     "url": "https://oncamino.app/?app=1",
     "errorPath": "index.html",
@@ -24,12 +24,12 @@
   "plugins": {
     "SplashScreen": {
       "launchShowDuration": 1500,
-      "backgroundColor": "#011F40",
+      "backgroundColor": "#14284B",
       "showSpinner": false
     },
     "StatusBar": {
       "style": "DARK",
-      "backgroundColor": "#011F40",
+      "backgroundColor": "#14284B",
       "overlaysWebView": false
     }
   }
