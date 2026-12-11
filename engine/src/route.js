@@ -1,0 +1,85 @@
+/* OnCamino planner engine: route data and distances.
+   Pure functions over a route snapshot (data/route-frances.json): no DOM, no storage, no globals.
+   A place is { n, lab, km, t } where km is the distance along the walking route from Saint-Jean and
+   t is "m" (stage town) or "s" (smaller stop). */
+"use strict";
+
+function Route(data) {
+  if (!(this instanceof Route)) { return new Route(data); }
+  this.data = data;
+  this.places = data.places.slice().sort(function (a, b) { return a.km - b.km; });
+  this.byName = {};
+  var self = this;
+  this.places.forEach(function (p, i) { self.byName[p.n] = p; p.i = i; });
+  this.endKm = this.places[this.places.length - 1].km;
+  this.updnAt = {};
+  this.rideAt = {};
+  this.places.forEach(function (p, i) {
+    self.updnAt[p.km.toFixed(2)] = data.updn[i] || [0, 0];
+    self.rideAt[p.km.toFixed(2)] = data.ride[i];
+  });
+}
+
+Route.prototype.kmOf = function (name) { var p = this.byName[name]; return p ? p.km : null; };
+Route.prototype.placeAt = function (km) {
+  for (var i = 0; i < this.places.length; i++) { if (Math.abs(this.places[i].km - km) < 0.05) { return this.places[i]; } }
+  return null;
+};
+
+/* Napoleon route closed: November to March (the map's own rule). */
+Route.prototype.winter = function (date) { var m = date.getUTCMonth() + 1; return m >= 11 || m <= 3; };
+
+/* Distance in km for one day from place-km a to place-km b. */
+Route.prototype.dist = function (a, b, mode) {
+  if (mode === "foot") {
+    var kS = this.kmOf("Samos"), kR = this.kmOf("Sarria");
+    /* Samos is on the Samos variant: Samos to Sarria is 15.0 km by the recommended way, not 7.7 km along the main line */
+    if (kS !== null && kR !== null && Math.abs(a - kS) < 0.15 && b >= kR - 0.05) { return b - a + 7.3; }
+    return b - a;
+  }
+  var ra = this.rideAt[a.toFixed(2)], rb = this.rideAt[b.toFixed(2)];
+  if (typeof ra === "number" && typeof rb === "number" && rb > ra) { return rb - ra; }
+  return b - a;
+};
+
+/* Climb and descent in meters between two places (from the map's elevation profile). */
+Route.prototype.updn = function (a, b) {
+  var A = this.updnAt[a.toFixed(2)] || [0, 0], B = this.updnAt[b.toFixed(2)] || [0, 0];
+  return [Math.max(0, B[0] - A[0]), Math.max(0, B[1] - A[1])];
+};
+
+/* Number of places with private rooms the map lists for a town; -1 = no beds; null = not known. */
+Route.prototype.privateRooms = function (name) {
+  var v = this.data.prn[name];
+  return v === undefined ? null : v;
+};
+
+/* A town where every bed listed has known dates and none is open on that night counts as closed. */
+Route.prototype.allShut = function (name, date) {
+  var G = this.data.gz[name];
+  if (!G || !G.length) { return false; }
+  var md = ("0" + (date.getUTCMonth() + 1)).slice(-2) + "-" + ("0" + date.getUTCDate()).slice(-2);
+  return G.every(function (r) {
+    if (!r[1] || !r[2]) { return false; }
+    var a = r[1] === "E" ? "04-01" : r[1], b = r[2] === "E" ? "04-01" : r[2];
+    return !(a <= b ? (md >= a && md <= b) : (md >= a || md <= b));
+  });
+};
+
+Route.prototype.closedOn = function (place, date) {
+  return (this.winter(date) && /^(Orisson|Huntto|Borda)/.test(place.n)) || this.allShut(place.n, date);
+};
+
+/* Can a night end here for this plan? (beds of the kind asked for, open on that date) */
+Route.prototype.canSleep = function (place, plan, date) {
+  if (this.closedOn(place, date)) { return false; }
+  var pn = this.privateRooms(place.n);
+  if (pn !== null && pn < 0) { return false; }
+  if (plan.bed !== "albergue") {
+    if (pn === 0) { return false; }
+    if (pn === null && place.t === "s") { return false; }
+  }
+  return true;
+};
+
+module.exports = { Route: Route };

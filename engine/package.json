@@ -1,0 +1,9 @@
+{
+  "name": "oncamino-engine",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OnCamino planner engine: plans, edits and the one rule check, with fast tests",
+  "main": "index.js",
+  "scripts": { "test": "node --test test/*.test.js" },
+  "license": "UNLICENSED"
+}
