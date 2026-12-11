@@ -35,7 +35,7 @@ test("E1: changing the battery on a booked plan never builds a day over the batt
       if (w >= w0) { return; }
       var r = E.settings(route, p, { batteryWh: w });
       if (r.ok) {
-        assert.deepStrictEqual(overDays(r.plan).map(function (y) { return y.n; }), [], "no day over the new battery");
+        assert.deepStrictEqual(overDays(r.plan).filter(function (y) { return E.canSplit(route, r.plan.inputs, y); }).map(function (y) { return y.n; }), [], "no day over the new battery that a stop could split");
         Object.keys(p.bookings).forEach(function (k) { assert.ok(r.plan.days.some(function (y) { return E.keyOf(y) === k; }), "booking " + k + " kept"); });
       } else {
         assert.strictEqual(r.plan, p, "refused: plan untouched");
@@ -47,6 +47,12 @@ test("E1: changing the battery on a booked plan never builds a day over the batt
       }
     });
   });
+});
+
+test("E1: a day no stop can split (Saint-Jean to Roncesvalles by bike) never blocks a battery change", function () {
+  var p = plan(Object.assign({}, LINDA, { road: true })); book(p, 14);
+  var r = E.settings(route, p, { batteryWh: 400 });
+  assert.ok(r.ok || (r.detail && r.detail.offer), "applies, or offers a booking move: " + r.reason + " " + JSON.stringify(r.detail));
 });
 
 test("E1/E2: the same setting again changes nothing", function () {

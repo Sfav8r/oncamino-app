@@ -55,8 +55,14 @@ Route.prototype.dist = function (a, b, mode, road) {
 };
 
 /* Climb and descent in meters between two places (from the map's elevation profile). */
-Route.prototype.updn = function (a, b) {
+Route.prototype.updn = function (a, b, mode) {
   var A = this.updnAt[a.toFixed(2)] || [0, 0], B = this.updnAt[b.toFixed(2)] || [0, 0];
+  var kRo = this.kmOf("Roncesvalles"), V = this.data.V;
+  /* bikes: Saint-Jean to Roncesvalles is the Valcarlos road's climb, not the Napoleon path's */
+  if (mode && mode !== "foot" && V && kRo !== null && a < 0.05 && b >= kRo - 0.05) {
+    var R = this.updnAt[kRo.toFixed(2)] || [0, 0];
+    return [V.up + Math.max(0, B[0] - R[0]), V.dn + Math.max(0, B[1] - R[1])];
+  }
   return [Math.max(0, B[0] - A[0]), Math.max(0, B[1] - A[1])];
 };
 
@@ -85,6 +91,9 @@ Route.prototype.closedOn = function (place, date) {
 /* Can a night end here for this plan? (beds of the kind asked for, open on that date) */
 Route.prototype.canSleep = function (place, plan, date) {
   if (this.closedOn(place, date)) { return false; }
+  /* bikes cross the Pyrenees by the Valcarlos road: stops on the Napoleon path (Zihe, Huntto, Orisson…) aren't on their way */
+  var kRo = this.kmOf("Roncesvalles");
+  if (plan.mode && plan.mode !== "foot" && kRo !== null && place.km > 0.05 && place.km < kRo - 0.05) { return false; }
   var pn = this.privateRooms(place.n);
   if (pn !== null && pn < 0) { return false; }
   if (plan.bed !== "albergue") {
