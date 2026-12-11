@@ -181,3 +181,25 @@ test("fresh plans never end with a tiny last day", { todo: "builder: merge or re
   });
   assert.deepStrictEqual(bad, []);
 });
+
+/* Decision (testing chat, for Paul, 11 Dec): the pace's number is the limit the pilgrim sees AND the
+   limit the engine enforces for walkers: Easy 18 km, Moderate 22 km, Strong 28 km. Only two exceptions:
+   (a) there is no bed of the plan's type between the two stops (e.g. Calzadilla → Ledigos for private
+       rooms): the day is allowed, and the card must say why;
+   (b) a day that ends at a booked night may be up to 1 km over.
+   Marked todo until the engine's walking limits change (today: Easy 21 km, others +12%). */
+test("walkers: no day over the pace's own number unless no bed fits in between (decision 11 Dec)", { todo: "limits(): walking limit = pace number; allow over only with no bed of the plan's type in between, or +1 km into a booking" }, function () {
+  var LIM = [18, 22, 28, 32], bad = [];
+  S.personas.concat(S.stretches).filter(function (sc) { return sc.inputs.mode === "foot"; }).forEach(function (sc) {
+    var p = E.build(route, sc.inputs), L = LIM[sc.inputs.pace];
+    p.days.forEach(function (y, i) {
+      var booked = !!p.bookings[E.keyOf(y)];
+      if (y.dist <= L + (booked ? 1 : 0) + 0.05) { return; }
+      var bedBetween = route.places.some(function (q) {
+        return q.km > y.from + 0.3 && q.km < y.km - 0.05 && route.canSleep(q, p.inputs, new Date(y.date + "T00:00:00Z"));
+      });
+      if (bedBetween) { bad.push(sc.id + " Day " + (i + 1) + " " + y.n + " " + y.dist + " km (limit " + L + ")"); }
+    });
+  });
+  assert.deepStrictEqual(bad, []);
+});
