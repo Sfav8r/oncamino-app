@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>OnCamino · Plan your Camino</title>
+<meta name="description" content="Plan your Camino Francés day by day, see it on the map and find a bed, even offline.">
+<meta name="theme-color" content="#14283f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="/wp-content/plugins/oncamino-map/parts/oncamino-app/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="OnCamino">
+<link rel="stylesheet" href="/wp-content/plugins/oncamino-map/parts/oncamino-app/vendor/leaflet.css">
+<link rel="stylesheet" href="/wp-content/plugins/oncamino-map/parts/oncamino-app/app.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/" title="OnCamino home"><span class="shell">🐚</span> OnCamino <span class="beta">Beta</span></a>
+  <span id="sum" class="sum"></span>
+</header>
+<main>
+  <section id="v-plan" class="view on" aria-label="Your plan"></section>
+  <section id="v-map" class="view" aria-label="Map"><div id="map"></div><div id="mapcard" class="mapcard" hidden></div></section>
+  <section id="v-beds" class="view" aria-label="Find a bed"></section>
+</main>
+<div id="toast" class="toast" role="status" hidden></div>
+<nav class="tabs" aria-label="Views">
+  <button data-v="plan" class="on"><span>🗓️</span>Plan</button>
+  <button data-v="map"><span>🗺️</span>Map</button>
+  <button data-v="beds"><span>🛏️</span>Beds</button>
+</nav>
+<script src="/wp-content/plugins/oncamino-map/parts/oncamino-app/vendor/leaflet.js"></script>
+<script src="/wp-content/plugins/oncamino-map/parts/oncamino-app/oncamino-engine.js"></script>
+<script src="/wp-content/plugins/oncamino-map/parts/oncamino-app/app.js"></script>
+</body>
+</html>
