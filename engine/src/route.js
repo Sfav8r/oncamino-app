@@ -20,7 +20,29 @@ function Route(data) {
     self.rideAt[p.km.toFixed(2)] = data.ride[i];
     if (data.road) { self.roadAt[p.km.toFixed(2)] = data.road[i]; }
   });
+  /* Valcarlos (Luzaide): a stop for bikes only, 11.7 km up the Valcarlos road (the planner keeps that night at km 0.2).
+     It is added after the data arrays are read, so their order is unchanged. */
+  this.VC = null;
+  if (data.V && data.V.vk && data.gz && data.gz.Valcarlos) {
+    var vc = { n: "Valcarlos", lab: "Valcarlos (Luzaide)", km: 0.2, t: "m", vc: 1 };
+    this.VC = vc;
+    this.places.push(vc); this.places.sort(function (a, b) { return a.km - b.km; });
+    this.places.forEach(function (p, i) { p.i = i; });
+    this.byName.Valcarlos = vc;
+    this.rideAt["0.20"] = (this.rideAt["0.00"] || 0) + data.V.vk;
+    if (data.road) { this.roadAt["0.20"] = (this.roadAt["0.00"] || 0) + data.V.vk; }
+  }
 }
+/* climb and descent over part of the Valcarlos road, from its elevation profile (fractions 0..1 of the road) */
+Route.prototype.vcProfile = function (f0, f1) {
+  var pr = this.data.V.pr, n = pr.length - 1, up = 0, dn = 0;
+  var at = function (f) { var x = f * n, i = Math.floor(x), t = x - i; return i >= n ? pr[n] : pr[i] + (pr[i + 1] - pr[i]) * t; };
+  var steps = 60, prev = at(f0);
+  for (var k = 1; k <= steps; k++) { var e = at(f0 + (f1 - f0) * k / steps), dd = e - prev; if (dd > 0) { up += dd; } else { dn -= dd; } prev = e; }
+  /* scale to the road's published totals */
+  var tu = 0, td = 0, p0 = pr[0]; for (var j = 1; j <= n; j++) { var d2 = pr[j] - p0; if (d2 > 0) { tu += d2; } else { td -= d2; } p0 = pr[j]; }
+  return [Math.round(tu ? up * this.data.V.up / tu : up), Math.round(td ? dn * this.data.V.dn / td : dn)];
+};
 
 Route.prototype.kmOf = function (name) { var p = this.byName[name]; return p ? p.km : null; };
 Route.prototype.placeAt = function (km) {
@@ -44,13 +66,14 @@ Route.prototype.dist = function (a, b, mode, road) {
     var qa = this.roadAt[a.toFixed(2)], qb = this.roadAt[b.toFixed(2)], kRo = this.kmOf("Roncesvalles");
     /* bikes cross the Pyrenees by the Valcarlos road: Saint-Jean to Roncesvalles is the Valcarlos road km */
     if (this.data.vroad && kRo !== null && a < kRo - 0.05 && b >= kRo - 0.05) {
-      var qR = this.roadAt[kRo.toFixed(2)];
-      return Math.round((this.data.vroad.km + (qb - qR)) * 10) / 10;
+      var qR = this.roadAt[kRo.toFixed(2)], fromVc = this.VC && Math.abs(a - this.VC.km) < 0.05 ? this.data.V.vk : 0;
+      if (this.VC && Math.abs(b - this.VC.km) < 0.05) { return this.data.V.vk; }
+      return Math.round((this.data.vroad.km - fromVc + (qb - qR)) * 10) / 10;
     }
     if (typeof qa === "number" && typeof qb === "number" && qb > qa) { return Math.round((qb - qa) * 10) / 10; }
   }
   var ra = this.rideAt[a.toFixed(2)], rb = this.rideAt[b.toFixed(2)];
-  if (typeof ra === "number" && typeof rb === "number" && rb > ra) { return rb - ra; }
+  if (typeof ra === "number" && typeof rb === "number" && rb > ra) { return Math.round((rb - ra) * 10) / 10; }
   return b - a;
 };
 
@@ -59,9 +82,11 @@ Route.prototype.updn = function (a, b, mode) {
   var A = this.updnAt[a.toFixed(2)] || [0, 0], B = this.updnAt[b.toFixed(2)] || [0, 0];
   var kRo = this.kmOf("Roncesvalles"), V = this.data.V;
   /* bikes: Saint-Jean to Roncesvalles is the Valcarlos road's climb, not the Napoleon path's */
-  if (mode && mode !== "foot" && V && kRo !== null && a < 0.05 && b >= kRo - 0.05) {
-    var R = this.updnAt[kRo.toFixed(2)] || [0, 0];
-    return [V.up + Math.max(0, B[0] - R[0]), V.dn + Math.max(0, B[1] - R[1])];
+  if (mode && mode !== "foot" && V && kRo !== null && a < 0.3 && (b >= kRo - 0.05 || (this.VC && Math.abs(b - this.VC.km) < 0.05))) {
+    var R = this.updnAt[kRo.toFixed(2)] || [0, 0], f = this.data.vroad ? V.vk / this.data.vroad.km : V.vk / V.km;
+    var fromVc = this.VC && Math.abs(a - this.VC.km) < 0.05, toVc = this.VC && Math.abs(b - this.VC.km) < 0.05;
+    var road = toVc ? this.vcProfile(0, f) : fromVc ? this.vcProfile(f, 1) : [V.up, V.dn];
+    return toVc ? road : [road[0] + Math.max(0, B[0] - R[0]), road[1] + Math.max(0, B[1] - R[1])];
   }
   return [Math.max(0, B[0] - A[0]), Math.max(0, B[1] - A[1])];
 };
@@ -93,6 +118,7 @@ Route.prototype.canSleep = function (place, plan, date) {
   if (this.closedOn(place, date)) { return false; }
   /* bikes cross the Pyrenees by the Valcarlos road: stops on the Napoleon path (Zihe, Huntto, Orisson…) aren't on their way */
   var kRo = this.kmOf("Roncesvalles");
+  if (place.vc) { return !!(plan.mode && plan.mode !== "foot"); } /* Valcarlos: bikes only (walkers' winter Valcarlos route stays with the old planner for now) */
   if (plan.mode && plan.mode !== "foot" && kRo !== null && place.km > 0.05 && place.km < kRo - 0.05) { return false; }
   var pn = this.privateRooms(place.n);
   if (pn !== null && pn < 0) { return false; }

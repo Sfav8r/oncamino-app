@@ -54,7 +54,7 @@ function overLimit(day, inputs, booked) {
 /* A day no stop can split (no place to sleep in between, e.g. Saint-Jean to Roncesvalles by bike): it stays as it
    is, with the plan's usual warning, and never blocks a change elsewhere. */
 function canSplit(route, inputs, y) {
-  return route.places.some(function (p) { return p.km > y.from + 0.3 && p.km < y.km - 0.3 && route.canSleep(p, inputs, d(y.date)) && route.dist(y.from, p.km, inputs.mode, inputs.road) >= 3 && route.dist(p.km, y.km, inputs.mode, inputs.road) >= 3; });
+  return route.places.some(function (p) { return p.km > y.from + 0.1 && p.km < y.km - 0.1 && route.canSleep(p, inputs, d(y.date)) && route.dist(y.from, p.km, inputs.mode, inputs.road) >= 3 && route.dist(p.km, y.km, inputs.mode, inputs.road) >= 3; });
 }
 function dayBooked(plan, day) { return !!(plan.bookings && plan.bookings[keyOf(day)]); }
 
@@ -74,7 +74,7 @@ function build(route, inputs) {
     var best = null, bs = 1e9;
     for (var i = 0; i < route.places.length; i++) {
       var p = route.places[i];
-      if (p.km <= cur + 0.3) { continue; }
+      if (p.km <= cur + 0.1) { continue; }
       if (p.km > endKm + 0.05) { break; }
       var dk = route.dist(cur, p.km, inputs.mode, inputs.road);
       if (best && dk > L.km * 1.3) { break; }
@@ -104,7 +104,7 @@ function spread(route, inputs, fromKm, leaveDate, toPlace, arriveDate, anchors) 
   var K = daysBetween(leaveDate, arriveDate) + 1 - extra;
   if (K < 1) { return null; }
   var C = route.places.filter(function (p) {
-    return p.km > fromKm + 0.3 && p.km < toPlace.km - 0.3 && route.canSleep(p, inputs, d(leaveDate)) &&
+    return p.km > fromKm + 0.1 && p.km < toPlace.km - 0.1 && route.canSleep(p, inputs, d(leaveDate)) &&
       !anchors.some(function (a) { return Math.abs(a.km - p.km) < 0.05; });
   }).map(function (p) { return { p: p }; });
   anchors.forEach(function (a) { C.push({ p: route.placeAt(a.km) || a, an: a }); });
@@ -224,7 +224,7 @@ function nextBooking(plan, i) {
 function soonerStop(route, plan, i) {
   var x = plan.days[i], inputs = plan.inputs, nx = plan.days[i + 1];
   var minD = inputs.mode === "foot" ? 8 : 25;
-  var ps = route.places.filter(function (p) { return p.km > x.from + 0.3 && p.km < x.km - 0.05 && route.canSleep(p, inputs, d(x.date)); });
+  var ps = route.places.filter(function (p) { return p.km > x.from + 0.1 && p.km < x.km - 0.05 && route.canSleep(p, inputs, d(x.date)); });
   if (overLimit(x, inputs, dayBooked(plan, x))) {
     var best = null, bs = 1e9;
     ps.forEach(function (p) {
@@ -255,7 +255,7 @@ function soonerStop(route, plan, i) {
 function stopOptions(route, plan, i) {
   var x = plan.days[i], inputs = plan.inputs, seen = {}, out = [];
   route.places.forEach(function (p) {
-    if (!(p.km > x.from + 0.3 && p.km < x.km - 0.05) || seen[p.n] || !route.canSleep(p, inputs, d(x.date))) { return; }
+    if (!(p.km > x.from + 0.1 && p.km < x.km - 0.05) || seen[p.n] || !route.canSleep(p, inputs, d(x.date))) { return; }
     var a = mkDay(route, inputs, x.from, p, x.date, 1, 0), b = mkDay(route, inputs, p.km, placeOf(route, x), x.date, 1, 0);
     if (overLimit(a, inputs) || overLimit(b, inputs)) { return; }
     seen[p.n] = 1; out.push({ n: p.n, km: p.km, dist: a.dist, next: b.dist });

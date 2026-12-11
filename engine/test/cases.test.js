@@ -49,7 +49,7 @@ test("E1: changing the battery on a booked plan never builds a day over the batt
   });
 });
 
-test("E1: a day no stop can split (Saint-Jean to Roncesvalles by bike) never blocks a battery change", function () {
+test("E1: a battery change on a booked e-bike plan from Saint-Jean applies, or offers a booking move", function () {
   var p = plan(Object.assign({}, LINDA, { road: true })); book(p, 14);
   var r = E.settings(route, p, { batteryWh: 400 });
   assert.ok(r.ok || (r.detail && r.detail.offer), "applies, or offers a booking move: " + r.reason + " " + JSON.stringify(r.detail));
@@ -365,6 +365,22 @@ test("E24/E26: fixDays re-splits a built plan's avoidable long days and leaves t
   assert.ok(r.ok, r.reason);
   r.plan.days.forEach(function (y) { assert.ok(!(E.overLimit(y, r.plan.inputs, false) && E.canSplit(route, r.plan.inputs, y)), y.n + " " + y.dist); });
   var ok2 = E.fixDays(route, p); assert.strictEqual(ok2.plan, p, "a plan that is fine is returned as is");
+});
+
+test("E30: bikes can stop in Valcarlos (11.7 km up the road), walkers never do; the two halves add up to the full day", function () {
+  var kR = route.kmOf("Roncesvalles");
+  ["bike", "ebike"].forEach(function (m) {
+    [false, true].forEach(function (rd) {
+      var a = route.dist(0, 0.2, m, rd), b = route.dist(0.2, kR, m, rd), w = route.dist(0, kR, m, rd);
+      assert.strictEqual(Math.round((a + b) * 10) / 10, w);
+      var u1 = route.updn(0, 0.2, m)[0], u2 = route.updn(0.2, kR, m)[0];
+      assert.ok(Math.abs(u1 + u2 - route.data.V.up) <= 30, "climbs add up: " + u1 + " + " + u2);
+    });
+  });
+  var p = plan({ mode: "ebike", pace: 0, date: "2027-04-15", batteryWh: 500, road: true });
+  assert.strictEqual(p.days[0].n, "Valcarlos", "Roncesvalles (about 410 Wh) is over 400 Wh usable, so day 1 stops in Valcarlos");
+  var w2 = plan({ mode: "foot", pace: 1, date: "2027-06-01" });
+  assert.ok(!w2.days.some(function (y) { return y.n === "Valcarlos"; }));
 });
 
 /* Need charging or town data in the engine first (exported with the data move). */

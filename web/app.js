@@ -25,7 +25,33 @@
     if (s) { try { var q = JSON.parse(s); if (q && q.start && q.date) { var p2 = E.fromSaved(R, q, roadOn(q.mode)); p2.fromSite = 1; return p2; } } catch (e2) { if (window.console) { console.error("[OnCamino app] saved plan", e2); } } }
     return null;
   }
-  function save() { S("ocApp1", JSON.stringify(plan)); }
+  /* Every change is also written back into the main map's saved plan ("ocPlan2"), into the exact day list it keeps
+     (snap.N), so the map and planner on oncamino.app show the same days. Only when that saved plan is the same trip
+     (same start and start date): a plan made here from scratch stays in the app. */
+  function mins(dk, up, mode) { if (mode === "foot") { return dk / 4 * 60 + up / 10; } var m = dk / 15 * 60 + up * 0.06; return mode === "ebike" ? m * 0.75 : m; }
+  function writeBack() {
+    try {
+      var s = L("ocPlan2"); if (!s) { return; }
+      if (plan.days.some(function (y) { return y.n === "Valcarlos"; })) { return; } /* the main map's planner can't show a Valcarlos night from the app yet */
+      var q = JSON.parse(s); if (!q || !q.snap || !Array.isArray(q.snap.N) || q.start !== plan.inputs.start || q.date !== plan.inputs.date || q.mode !== plan.inputs.mode) { return; }
+      var pre = q.snap.N.filter(function (y) { return y.pre; }), old = {};
+      q.snap.N.forEach(function (y) { if (!y.pre) { old[Number(y.km).toFixed(2)] = y; } });
+      var local = function (iso) { var p = iso.split("-"); return new Date(+p[0], +p[1] - 1, +p[2]).toISOString(); };
+      var N = pre.concat(plan.days.map(function (d, j) {
+        var o = old[d.km.toFixed(2)] || {}, z = {}; for (var k in o) { z[k] = o[k]; }
+        z.n = d.n; z.lab = lab(d); z.km = d.km; z.from = d.from; z.fromN = j ? plan.days[j - 1].n : (o.fromN || plan.inputs.start);
+        z.date = local(d.date); z.nights = d.nights; z.rest = d.rest ? 1 : 0; z.dist = d.dist; z.up = d.up || 0; z.dn = d.dn || 0;
+        z.min = mins(d.dist, d.up || 0, plan.inputs.mode); z.day = j; if (d.n === "Valcarlos") { z.vc = true; }
+        if (o.from !== undefined && Math.abs(o.from - d.from) > 0.05) { delete z.vc; if (d.n === "Valcarlos") { z.vc = true; } }
+        return z;
+      }));
+      q.snap.N = N;
+      var bk = {}; Object.keys(plan.bookings || {}).forEach(function (k) { var v = (q.bk || {})[k]; if (!v) { var nm = k.slice(k.indexOf("|") + 1); Object.keys(q.bk || {}).forEach(function (k0) { if (k0.slice(k0.indexOf("|") + 1) === nm) { v = q.bk[k0]; } }); } bk[k] = v || { n: (plan.bookings[k] || {}).nights || 1 }; });
+      q.bk = bk; q.upd = Date.now();
+      S("ocPlan2", JSON.stringify(q));
+    } catch (e) { if (window.console) { console.error("[OnCamino app] write back", e); } }
+  }
+  function save() { S("ocApp1", JSON.stringify(plan)); if (!plan.appOnly) { writeBack(); } }
 
   /* ---------- where things are on the map ---------- */
   var CUM = [], ANC = [];
@@ -114,7 +140,11 @@
     summary();
     var h = '<div class="wrap"><h1>Your Camino</h1>';
     h += '<p class="mut">' + esc(plan.inputs.start) + " → " + esc(lab(plan.days[plan.days.length - 1])) + " · " + (plan.inputs.mode === "foot" ? "walking" : plan.inputs.mode === "ebike" ? "e-bike" : "bicycle") + (plan.inputs.road ? " (roads)" : "") + " · " + ["Easy", "Moderate", "Strong", "Very strong"][plan.inputs.pace] + "</p>";
-    if (plan.fromSite) { h += '<div class="msg">This is the plan saved on the OnCamino map. Changes you make here stay in this app for now (beta).</div>'; }
+    if (!installed() && L("ocA2hs") !== "x") {
+      var ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+      h += '<div class="msg"><b>Keep OnCamino on your phone.</b> ' + (ios ? "In Safari, tap the Share button (the square with an arrow), then <b>Add to Home Screen</b>." : (A2HS ? '<button class="b small p" data-a="install">Install the app</button>' : "In your browser’s menu, choose <b>Install app</b> or <b>Add to Home screen</b>.")) + " It opens like an app and works without signal. " + '<button class="b small" data-a="a2hsno">Hide</button></div>';
+    }
+    if (plan.fromSite) { h += '<div class="msg">This is the plan saved on the OnCamino map. Changes you make here show on the map too.</div>'; }
     plan.days.forEach(function (y, i) { h += dayCard(y, i); });
     h += '<div class="btns"><button class="b" data-a="setup">Start a new plan</button></div><p class="mut">Distances, the map and the bed lists all use the same numbers. Beta: tell us what’s wrong with the feedback button on the main site.</p></div>';
     $("#v-plan").innerHTML = h;
@@ -222,7 +252,7 @@
     var inp = { start: start, end: /^Santiago/.test(end) ? "" : end, date: $("#f-date").value, mode: F.mode, pace: F.pace, rest: "none", bed: F.bed, road: F.mode !== "foot" && F.road === "1" };
     if (F.mode === "ebike") { inp.batteryWh = +$("#f-bw").value; inp.reservePct = 20; }
     if (F.mode !== "foot") { S("tsllRoadRide", F.road === "1" ? "1" : "0"); }
-    try { var p = E.build(R, inp); if (inp.end) { var ie = p.days.findIndex(function (y) { return y.km >= ke - 0.05; }); if (ie >= 0) { p.days = p.days.slice(0, ie + 1); } } hist = []; plan = p; save(); sel = 0; renderAll(); window.scrollTo(0, 0); }
+    try { var p = E.build(R, inp); p.appOnly = 1; if (inp.end) { var ie = p.days.findIndex(function (y) { return y.km >= ke - 0.05; }); if (ie >= 0) { p.days = p.days.slice(0, ie + 1); } } hist = []; plan = p; save(); sel = 0; renderAll(); window.scrollTo(0, 0); }
     catch (e) { toast("Couldn't make that plan. Try another start or date."); if (window.console) { console.error(e); } }
   }
   function show(v) {
@@ -242,8 +272,15 @@
     else if (a === "showday") { show("plan"); var el = document.getElementById("d" + i); if (el) { el.scrollIntoView({ block: "center" }); } }
     else if (a === "pendok" && PEND) { apply(PEND.r, "Booking moved and change made."); }
     else if (a === "pendno") { PEND = null; renderPlan(); }
+    else if (a === "a2hsno") { S("ocA2hs", "x"); renderPlan(); }
+    else if (a === "install" && A2HS) { A2HS.prompt(); A2HS.userChoice.then(function () { A2HS = null; renderPlan(); }); }
     else if (/^(stopSooner|goFurther|restDay|nightMinus)$/.test(a)) { edit(a, i); }
   });
+
+  /* ---------- install tip (review Dec 11, item 11: until the store apps ship) ---------- */
+  var A2HS = null;
+  function installed() { return (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone === true; }
+  window.addEventListener("beforeinstallprompt", function (e) { e.preventDefault(); A2HS = e; if (plan) { renderPlan(); } });
 
   /* ---------- start ---------- */
   function start() {
