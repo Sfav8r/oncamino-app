@@ -90,13 +90,15 @@ test("E4/E5/E22/E29: the message lists every day that changed, and nothing else"
     for (var i = 0; i < p.days.length; i++) {
       ["nightPlus", "restDay", "stopSooner", "goFurther", "nightMinus"].forEach(function (kind) {
         var r = E.edit(route, p, kind, i); if (!r.ok) { return; }
-        var real = [];
+        var real = [], moved = [];
         r.plan.days.forEach(function (y, k) {
-          var same = p.days.some(function (z) { return z.n === y.n && z.from === y.from && z.date === y.date && z.nights === y.nights; });
-          if (!same) { real.push(k + 1); }
+          var z = p.days.find(function (q) { return q.n === y.n && q.from === y.from && q.nights === y.nights; });
+          if (!z) { real.push(k + 1); } else if (z.date !== y.date) { moved.push(k + 1); }
         });
         var said = r.message.changed.map(function (c) { return c.day; });
         if (JSON.stringify(said) !== JSON.stringify(real)) { bad.push([o.mode, i, kind, said, real]); }
+        var saidMoved = []; r.message.shifts.forEach(function (s) { for (var d = s.from; d <= s.to; d++) { saidMoved.push(d); } });
+        if (JSON.stringify(saidMoved) !== JSON.stringify(moved)) { bad.push([o.mode, i, kind, "moved days", saidMoved, moved]); }
         r.message.changed.forEach(function (c) { if (r.message.text.indexOf("Day " + c.day + " " + c.n) < 0) { bad.push([o.mode, i, kind, "text misses day " + c.day]); } });
       });
     }

@@ -473,12 +473,24 @@ function check(before, after, exemptKm) {
 }
 function pk(y) { return Math.round(y.from * 10) + "-" + Math.round(y.km * 10); }
 
-/* Every day of the new plan that differs from the old one (stop, start, km, date or nights). */
+/* Days of the new plan whose stop, start or nights differ from the old plan. A day that only moved to
+   another date is not listed here: shiftedDays() reports those as one line. */
 function changedDays(a, b) {
-  var old = {}; a.days.forEach(function (y) { old[pk(y) + "|" + y.date + "|" + y.nights] = y; });
+  var old = {}; a.days.forEach(function (y) { old[pk(y) + "|" + y.nights] = y; });
   var out = [];
-  b.days.forEach(function (y, k) { if (!old[pk(y) + "|" + y.date + "|" + y.nights]) { out.push({ day: k + 1, n: y.n, dist: y.dist, nights: y.nights, date: y.date }); } });
+  b.days.forEach(function (y, k) { if (!old[pk(y) + "|" + y.nights]) { out.push({ day: k + 1, n: y.n, dist: y.dist, nights: y.nights, date: y.date }); } });
   return out;
+}
+/* Same stop and nights, new date: grouped into runs of days that moved by the same number of days. */
+function shiftedDays(a, b) {
+  var old = {}; a.days.forEach(function (y) { old[pk(y) + "|" + y.nights] = y; });
+  var runs = [];
+  b.days.forEach(function (y, k) {
+    var o = old[pk(y) + "|" + y.nights]; if (!o || o.date === y.date) { return; }
+    var by = daysBetween(o.date, y.date), r = runs[runs.length - 1];
+    if (r && r.by === by && r.to === k) { r.to = k + 1; } else { runs.push({ from: k + 1, to: k + 1, by: by }); }
+  });
+  return runs;
 }
 
 /* ---------- the message after a change ----------
@@ -489,7 +501,7 @@ function fmt(isoDay) {
 }
 function describe(a, b) {
   var la = a.days[a.days.length - 1], lb = b.days[b.days.length - 1], noun = b.inputs.mode === "foot" ? "walking" : "riding";
-  var changed = changedDays(a, b), lines = [];
+  var changed = changedDays(a, b), shifts = shiftedDays(a, b), lines = [];
   var restA = a.days.filter(function (y) { return y.rest; }).map(function (y) { return y.n; });
   var restB = b.days.filter(function (y) { return y.rest; }).map(function (y) { return y.n; });
   var restGone = restA.filter(function (n) { return restB.indexOf(n) < 0; }), restNew = restB.filter(function (n) { return restA.indexOf(n) < 0; });
@@ -503,10 +515,14 @@ function describe(a, b) {
   if (b.days.length !== a.days.length) { lines.push("Your plan now has " + b.days.length + " " + noun + " days (was " + a.days.length + ")."); }
   restGone.forEach(function (n) { lines.push(restNew.length ? "Your rest night in " + n + " is now in " + restNew.shift() + "." : "Your rest night in " + n + " is removed."); });
   restNew.forEach(function (n) { lines.push("Rest night added in " + n + "."); });
+  shifts.forEach(function (r) {
+    var n = Math.abs(r.by);
+    lines.push((r.from === r.to ? "Day " + r.from + " moves " : "Days " + r.from + "–" + r.to + " move ") + (n === 1 ? "one day" : n + " days") + (r.by > 0 ? " later." : " earlier."));
+  });
   if (changed.length) {
     lines.push("Days that changed: " + changed.map(function (c) { return "Day " + c.day + " " + c.n + " (" + c.dist + " km" + (c.nights > 1 ? ", " + c.nights + " nights" : "") + ")"; }).join(", ") + ".");
   }
-  return { lines: lines, text: lines.join(" "), changed: changed, arrival: { was: la.date, now: lb.date }, days: { was: a.days.length, now: b.days.length }, restRemoved: restGone, bookingsMoved: moved };
+  return { lines: lines, text: lines.join(" "), changed: changed, shifts: shifts, arrival: { was: la.date, now: lb.date }, days: { was: a.days.length, now: b.days.length }, restRemoved: restGone, bookingsMoved: moved };
 }
 
 /* ---------- taking over a plan saved by the live planner (planner2, "ocPlan2") ----------
@@ -538,5 +554,5 @@ function savedBookings(saved) {
 }
 
 module.exports = { build: build, fromSaved: fromSaved, edit: edit, settings: settings, fitBookings: fitBookings, stopOptions: stopOptions, soonerStop: soonerStop,
-  check: check, describe: describe, changedDays: changedDays, limits: limits, overLimit: overLimit, effort: effort, wh: wh,
+  check: check, describe: describe, changedDays: changedDays, shiftedDays: shiftedDays, limits: limits, overLimit: overLimit, effort: effort, wh: wh,
   spread: spread, addDays: addDays, keyOf: keyOf };
