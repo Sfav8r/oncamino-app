@@ -354,6 +354,19 @@ test("E24 (road): a road plan has no avoidable day over the pace, and Go further
   });
 });
 
+test("E24/E26: fixDays re-splits a built plan's avoidable long days and leaves the rest as built", function () {
+  var p = plan({ mode: "bike", pace: 1, date: "2027-06-12", start: "Pamplona", end: "Burgos", road: true });
+  /* make a bad plan by merging two days into one long day */
+  var q = JSON.parse(JSON.stringify(p)), k = q.days.findIndex(function (y, i) { return i > 0 && i < q.days.length - 1; });
+  var a = q.days[k], b = q.days[k + 1], pl = route.placeAt(b.km);
+  q.days.splice(k, 2, (function () { var z = JSON.parse(JSON.stringify(b)); z.from = a.from; z.date = a.date; z.dist = route.dist(a.from, b.km, "bike", true); z.up = route.updn(a.from, b.km, "bike")[0]; return z; })());
+  for (var j = k + 1; j < q.days.length; j++) { q.days[j].date = E.addDays(q.days[j - 1].date, q.days[j - 1].nights); }
+  var r = E.fixDays(route, q);
+  assert.ok(r.ok, r.reason);
+  r.plan.days.forEach(function (y) { assert.ok(!(E.overLimit(y, r.plan.inputs, false) && E.canSplit(route, r.plan.inputs, y)), y.n + " " + y.dist); });
+  var ok2 = E.fixDays(route, p); assert.strictEqual(ok2.plan, p, "a plan that is fine is returned as is");
+});
+
 /* Need charging or town data in the engine first (exported with the data move). */
 ["E27 e-bike charging stops",
  "E30 Valcarlos card and map battery", "E32 every stop has a Find a bed page", "E33 plan visible after reload (iPhone)",

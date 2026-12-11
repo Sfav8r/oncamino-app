@@ -373,7 +373,7 @@ function settings(route, plan0, patch, opts) {
   if (opts.move) { moveBookingRaw(plan, opts.move.n, opts.move.to); }
   Object.keys(patch).forEach(function (k) { plan.inputs[k] = patch[k]; });
   var inputs = plan.inputs, days = plan.days;
-  if (JSON.stringify(inputs) === JSON.stringify(plan0.inputs) && !opts.move) { return refuse(plan0, "no change"); }
+  if (JSON.stringify(inputs) === JSON.stringify(plan0.inputs) && !opts.move && !opts.force) { return refuse(plan0, "no change"); }
   /* stretch boundaries: indexes of booked days */
   var bnd = [-1]; days.forEach(function (y, k) { var b = bookingOf(plan, y.n); if (b) { bnd.push(k); } }); bnd.push(days.length - 1);
   var out = [], firstBad = null;
@@ -415,6 +415,17 @@ function settings(route, plan0, patch, opts) {
   var c = check(plan0, plan, []).filter(function (q) { var y = plan.days[q.day - 1]; return !(q.rule === "limit" && y && !canSplit(route, inputs, y)); });
   if (c.length) { return refuse(plan0, "rule", { problems: c }); }
   return done(plan0, plan);
+}
+
+/* ---------- a new plan from another builder ----------
+   Re-split every stretch (between booked nights, or to the end) that holds a day over the limit that a stop could
+   fix. Days and stretches that are fine stay exactly as built. Returns the plan unchanged when nothing needs fixing. */
+function fixDays(route, plan0) {
+  var bad = plan0.days.some(function (y) { return overLimit(y, plan0.inputs, dayBooked(plan0, y)) && canSplit(route, plan0.inputs, y); });
+  if (!bad) { return { plan: plan0, ok: true, changed: [], message: null, fixed: 0 }; }
+  var r = settings(route, plan0, {}, { force: true });
+  if (r.ok) { r.fixed = 1; }
+  return r;
 }
 
 /* ---------- "Keep my booked nights and plan around them" ----------
@@ -566,6 +577,6 @@ function savedBookings(saved) {
   return b;
 }
 
-module.exports = { build: build, fromSaved: fromSaved, edit: edit, settings: settings, fitBookings: fitBookings, stopOptions: stopOptions, soonerStop: soonerStop,
+module.exports = { build: build, fromSaved: fromSaved, fixDays: fixDays, edit: edit, settings: settings, fitBookings: fitBookings, stopOptions: stopOptions, soonerStop: soonerStop,
   check: check, canSplit: canSplit, describe: describe, changedDays: changedDays, shiftedDays: shiftedDays, limits: limits, overLimit: overLimit, effort: effort, wh: wh,
   spread: spread, addDays: addDays, keyOf: keyOf };
