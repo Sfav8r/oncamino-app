@@ -55,7 +55,7 @@ function dayBooked(plan, day) { return !!(plan.bookings && plan.bookings[keyOf(d
 
 /* ---------- making a day ---------- */
 function mkDay(route, inputs, fromKm, place, date, nights, rest) {
-  var dist = route.dist(fromKm, place.km, inputs.mode), ud = route.updn(fromKm, place.km);
+  var dist = route.dist(fromKm, place.km, inputs.mode, inputs.road), ud = route.updn(fromKm, place.km);
   return { n: place.n, lab: place.lab, km: place.km, from: fromKm, date: date, nights: nights, rest: rest ? 1 : 0,
     dist: Math.round(dist * 10) / 10, up: Math.round(ud[0] / 10) * 10, dn: Math.round(ud[1] / 10) * 10 };
 }
@@ -71,12 +71,12 @@ function build(route, inputs) {
       var p = route.places[i];
       if (p.km <= cur + 0.3) { continue; }
       if (p.km > endKm + 0.05) { break; }
-      var dk = route.dist(cur, p.km, inputs.mode);
+      var dk = route.dist(cur, p.km, inputs.mode, inputs.road);
       if (best && dk > L.km * 1.3) { break; }
       if (p.km < endKm - 0.05 && !route.canSleep(p, inputs, d(date))) { continue; }
       var day = mkDay(route, inputs, cur, p, date, 1, 0);
       if (best && overLimit(day, inputs)) { continue; }
-      var sc = Math.abs(dk - t) + (p.t === "m" ? 0 : 1.5) + (p.km < endKm - 0.05 && route.dist(p.km, endKm, inputs.mode) < t * 0.4 ? 12 : 0);
+      var sc = Math.abs(dk - t) + (p.t === "m" ? 0 : 1.5) + (p.km < endKm - 0.05 && route.dist(p.km, endKm, inputs.mode, inputs.road) < t * 0.4 ? 12 : 0);
       if (restTowns.indexOf(p.n) >= 0 && dk > t * 0.6) { sc -= 4; }
       if (sc < bs) { bs = sc; best = p; }
     }
@@ -113,7 +113,7 @@ function spread(route, inputs, fromKm, leaveDate, toPlace, arriveDate, anchors) 
   for (var u0 = 0; u0 < M; u0++) {
     cost.push(new Array(M).fill(INF));
     for (var v0 = u0 + 1; v0 < M; v0++) {
-      var dk0 = route.dist(pts[u0].p.km, pts[v0].p.km, inputs.mode);
+      var dk0 = route.dist(pts[u0].p.km, pts[v0].p.km, inputs.mode, inputs.road);
       if (dk0 < 5 && v0 !== M - 1) { continue; }
       var ud = route.updn(pts[u0].p.km, pts[v0].p.km), dy = { dist: dk0, up: ud[0] }, ef = effort(dy, inputs);
       var over = overLimit(dy, inputs, v0 === M - 1), L = limits(inputs);
@@ -509,6 +509,34 @@ function describe(a, b) {
   return { lines: lines, text: lines.join(" "), changed: changed, arrival: { was: la.date, now: lb.date }, days: { was: a.days.length, now: b.days.length }, restRemoved: restGone, bookingsMoved: moved };
 }
 
-module.exports = { build: build, edit: edit, settings: settings, fitBookings: fitBookings, stopOptions: stopOptions, soonerStop: soonerStop,
+/* ---------- taking over a plan saved by the live planner (planner2, "ocPlan2") ----------
+   The saved plan keeps its full day list (snap.N), so nothing is rebuilt: same stops, nights, rest
+   nights and bookings. Distances are recomputed with the one distance rule (walking km, bike line, or
+   road km with road riding on) so every screen shows the same number.
+   Saved dates are local midnights written as UTC; they are shifted so the first riding/walking day
+   falls on the plan's start date. road: whether road riding was on (stored separately on the site). */
+function fromSaved(route, saved, road) {
+  var N = saved.snap && saved.snap.N;
+  var inputs = { start: saved.start, end: saved.end || "", date: saved.date, mode: saved.mode, pace: saved.pace,
+    rest: saved.rest, bed: saved.bed, people: saved.people || 1, pre: saved.pre ? 1 : 0, batteryWh: saved.bw || undefined, road: !!road && saved.mode !== "foot" };
+  if (!Array.isArray(N) || !N.length) { var p0 = build(route, inputs); p0.bookings = savedBookings(saved); p0.imported = "rebuilt"; return p0; }
+  var walk = N.filter(function (y) { return !y.pre; });
+  var off = Date.parse(walk[0].date) - Date.parse(saved.date + "T00:00:00Z");
+  var shift = Math.round(off / DAY) * DAY;
+  var days = walk.map(function (y) {
+    var dt = iso(new Date(Date.parse(y.date) - shift + 12 * 3600e3));
+    var day = mkDay(route, inputs, y.from, route.placeAt(y.km) || { n: y.n, lab: y.lab || y.n, km: y.km }, dt, y.nights || 1, y.rest ? 1 : 0);
+    if (saved.fx && (saved.fx[y.n] !== undefined || saved.fx[String(y.day)] !== undefined)) { day.pinned = 1; }
+    return day;
+  });
+  return { inputs: inputs, days: days, bookings: savedBookings(saved), imported: "kept" };
+}
+function savedBookings(saved) {
+  var b = {};
+  Object.keys(saved.bk || {}).forEach(function (k) { var q = k.split("|"); if (q.length >= 2) { var v = saved.bk[k]; b[q[0] + "|" + q[1]] = { nights: (v && v.nights) || 1 }; } });
+  return b;
+}
+
+module.exports = { build: build, fromSaved: fromSaved, edit: edit, settings: settings, fitBookings: fitBookings, stopOptions: stopOptions, soonerStop: soonerStop,
   check: check, describe: describe, changedDays: changedDays, limits: limits, overLimit: overLimit, effort: effort, wh: wh,
   spread: spread, addDays: addDays, keyOf: keyOf };

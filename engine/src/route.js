@@ -14,9 +14,11 @@ function Route(data) {
   this.endKm = this.places[this.places.length - 1].km;
   this.updnAt = {};
   this.rideAt = {};
+  this.roadAt = {};
   this.places.forEach(function (p, i) {
     self.updnAt[p.km.toFixed(2)] = data.updn[i] || [0, 0];
     self.rideAt[p.km.toFixed(2)] = data.ride[i];
+    if (data.road) { self.roadAt[p.km.toFixed(2)] = data.road[i]; }
   });
 }
 
@@ -29,13 +31,23 @@ Route.prototype.placeAt = function (km) {
 /* Napoleon route closed: November to March (the map's own rule). */
 Route.prototype.winter = function (date) { var m = date.getUTCMonth() + 1; return m >= 11 || m <= 3; };
 
-/* Distance in km for one day from place-km a to place-km b. */
-Route.prototype.dist = function (a, b, mode) {
+/* Distance in km for one day from place-km a to place-km b.
+   Bikes: the bike line; with road riding on (road = true), the paved-road line the map shows. */
+Route.prototype.dist = function (a, b, mode, road) {
   if (mode === "foot") {
     var kS = this.kmOf("Samos"), kR = this.kmOf("Sarria");
     /* Samos is on the Samos variant: Samos to Sarria is 15.0 km by the recommended way, not 7.7 km along the main line */
     if (kS !== null && kR !== null && Math.abs(a - kS) < 0.15 && b >= kR - 0.05) { return b - a + 7.3; }
     return b - a;
+  }
+  if (road) {
+    var qa = this.roadAt[a.toFixed(2)], qb = this.roadAt[b.toFixed(2)], kRo = this.kmOf("Roncesvalles");
+    /* bikes cross the Pyrenees by the Valcarlos road: Saint-Jean to Roncesvalles is the Valcarlos road km */
+    if (this.data.vroad && kRo !== null && a < kRo - 0.05 && b >= kRo - 0.05) {
+      var qR = this.roadAt[kRo.toFixed(2)];
+      return Math.round((this.data.vroad.km + (qb - qR)) * 10) / 10;
+    }
+    if (typeof qa === "number" && typeof qb === "number" && qb > qa) { return Math.round((qb - qa) * 10) / 10; }
   }
   var ra = this.rideAt[a.toFixed(2)], rb = this.rideAt[b.toFixed(2)];
   if (typeof ra === "number" && typeof rb === "number" && rb > ra) { return rb - ra; }

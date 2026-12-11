@@ -110,7 +110,7 @@ test("E4: every day keeps one distance after any edit (no switch between road an
     for (var i = 0; i < p.days.length; i += 3) {
       var r = E.edit(route, p, "stopSooner", i); if (!r.ok) { continue; }
       r.plan.days.forEach(function (y) {
-        var want = Math.round(route.dist(y.from, y.km, o.mode) * 10) / 10;
+        var want = Math.round(route.dist(y.from, y.km, o.mode, o.road) * 10) / 10;
         assert.strictEqual(y.dist, want, y.n + " uses the plan's distance");
       });
     }
@@ -293,7 +293,60 @@ test("E28: Stop sooner never creates a new day over the limit", function () {
   });
 });
 
-/* Need road km, charging or town data in the engine first (exported with the data move). */
-["E4 road km past bookings", "E13 road mode reaches Castrojeriz", "E24 road plan Pamplona→Burgos", "E27 e-bike charging stops",
+var LIVE = require("./live/plans-1.36.369.json");
+
+test("Saved plans: a plan saved by the live planner is taken over exactly (stops, km, dates)", function () {
+  var F = LIVE.ebsaved, p = E.fromSaved(route, F.saved, true);
+  assert.strictEqual(p.imported, "kept");
+  var L = F.live.list.split(" | ").map(function (s) { var m = s.match(/^(.*) ([\d.]+)$/); return [m[1], +m[2]]; });
+  assert.deepStrictEqual(p.days.map(function (y) { return [y.n, y.dist]; }), L);
+  assert.strictEqual(p.days[p.days.length - 1].date, F.live.arrive);
+  assert.strictEqual(p.days[0].date, F.saved.date);
+});
+
+test("E4 (road): one edit on a saved road plan keeps road km on every day, and days after the bookings stay", function () {
+  var p = E.fromSaved(route, LIVE.ebsaved.saved, true);
+  var ra = bookNamed(p, /^Rabanal/), mo = bookNamed(p, /^Morgade/);
+  assert.ok(ra > 0 && mo > ra);
+  for (var i = 0; i < ra; i++) {
+    ["stopSooner", "restDay"].forEach(function (kind) {
+      var r = E.edit(route, p, kind, i); if (!r.ok) { return; }
+      r.plan.days.forEach(function (y) { assert.strictEqual(y.dist, route.dist(y.from, y.km, "ebike", true), y.n + " in road km"); });
+      var k = r.plan.days.findIndex(function (y) { return /^Rabanal/.test(y.n); });
+      assert.deepStrictEqual(r.plan.days.slice(k).map(function (y) { return y.n + y.date; }), p.days.slice(ra).map(function (y) { return y.n + y.date; }), "nothing after the booking changes");
+    });
+  }
+});
+
+test("E13 (road): a bike can reach a booked town a little over the limit", function () {
+  var p = plan({ mode: "bike", pace: 2, date: "2027-06-06", road: true }), tried = 0, bad = [];
+  p.days.forEach(function (y, i) {
+    route.places.forEach(function (pl) {
+      if (pl.km <= y.km || !p.days[i + 1] || pl.km >= p.days[i + 1].km + 60) { return; }
+      var nd = { dist: route.dist(y.from, pl.km, "bike", true), up: route.updn(y.from, pl.km)[0] };
+      if (!(E.overLimit(nd, p.inputs, false) && !E.overLimit(nd, p.inputs, true))) { return; }
+      tried++;
+      var q = JSON.parse(JSON.stringify(p)); q.bookings[y.date + "|" + pl.n] = { nights: 1 };
+      var r = E.edit(route, q, "stopAt", i, pl.n);
+      if (!r.ok && r.reason === "over limit") { bad.push([i + 1, pl.n, nd.dist]); }
+    });
+  });
+  assert.ok(tried > 0, "found days a little over the limit to test");
+  assert.deepStrictEqual(bad, []);
+});
+
+test("E24 (road): a road plan has no avoidable day over the pace, and Go further can be undone", function () {
+  [1, 2].forEach(function (pace) {
+    var p = plan({ mode: "bike", pace: pace, date: "2027-06-12", start: "Pamplona", end: "Burgos", road: true });
+    p.days.forEach(function (y, i) { assert.ok(!(E.overLimit(y, p.inputs, false) && E.stopOptions(route, p, i).length), "Day " + (i + 1) + " " + y.n + " " + y.dist); });
+    var r = E.edit(route, p, "goFurther", 0); if (!r.ok) { return; }
+    var back = E.edit(route, r.plan, "stopAt", 0, p.days[0].n);
+    assert.ok(back.ok, "Stop in " + p.days[0].n + " again: " + back.reason);
+    assert.strictEqual(back.plan.days[0].n, p.days[0].n);
+  });
+});
+
+/* Need charging or town data in the engine first (exported with the data move). */
+["E27 e-bike charging stops",
  "E30 Valcarlos card and map battery", "E32 every stop has a Find a bed page", "E33 plan visible after reload (iPhone)",
  "D1–D7 one distance on plan, map and Find a bed", "T1–T9 plan text", "Data: Find a bed records"].forEach(function (t) { test.todo(t); });

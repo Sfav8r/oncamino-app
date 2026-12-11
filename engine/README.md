@@ -18,3 +18,16 @@ New in the engine for these cases: `settings()` (battery or pace change without 
 `fitBookings()` ("Keep my booked nights"), move-booking offers on refusals (`detail.offer`),
 `stopOptions()`, `describe()` (the change message, built only from the two plans), and a bike limit
 by pace that counts climbing.
+
+## Saved plans and road km
+
+`fromSaved(route, saved, road)` takes over a plan saved by the live planner (planner2 `ocPlan2`) from its
+own day list, so nothing is rebuilt: same stops, nights, dates and bookings. Tested against a live saved
+road plan: all 21 days match the page, stop for stop and km for km.
+
+`data/route-frances.json` now has `road`: road km per place from the site's road line (BRouter on
+OpenStreetMap), matched the same way as the live planner. With road riding on, bikes use these km,
+and Saint-Jean to Roncesvalles uses the Valcarlos road.
+
+Fresh plans are not copied from the live planner on purpose: its builder makes days the testers
+flagged (E24, E26). Existing trips keep their days through `fromSaved`.
