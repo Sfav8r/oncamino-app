@@ -7,3 +7,14 @@ The trip planner's logic as one plain JavaScript module, with no browser or Word
 - `check()`: the one rule. A change is refused, and the plan left as it was, if a day becomes new-or-longer and over the limit, a booked night moves, a rest night disappears, or the days stop being in order.
 
 Run the tests: `npm test` (Node 18+). They build hundreds of plans in every mode, pace and season, add bookings, and try every edit on every day, checking the rules each time.
+
+## Open cases from testing
+
+`test/cases.test.js` holds the testing team's open cases (E1–E33, D1–D7, T1–T9), one test per case,
+named by its ID. Each checks the rule the bug broke across the same kind of plan. Cases that need data
+the engine doesn't have yet (road km, charging, town pages, Find a bed records) are listed as `todo`.
+
+New in the engine for these cases: `settings()` (battery or pace change without a rebuild),
+`fitBookings()` ("Keep my booked nights"), move-booking offers on refusals (`detail.offer`),
+`stopOptions()`, `describe()` (the change message, built only from the two plans), and a bike limit
+by pace that counts climbing.
