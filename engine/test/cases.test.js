@@ -65,9 +65,11 @@ test("E3/E6/E11/E19: a refusal that names a booking offers a move that works, or
         if (r.ok || !r.detail || !("offer" in r.detail)) { return; }
         var of = r.detail.offer;
         if (of) {
-          var r2 = E.edit(route, p, kind, i, null, { move: { n: of.n, to: of.to } });
+          var r2 = E.edit(route, p, kind, i, null, { move: of });
           if (!r2.ok) { bad.push([o.mode, i, kind, "offer fails"]); return; }
-          if (!r2.message.bookingsMoved.some(function (m) { return m.n === of.n && m.to === of.to; })) { bad.push([o.mode, i, kind, "message misses the move"]); }
+          [].concat(of).forEach(function (m0) {
+            if (!r2.message.bookingsMoved.some(function (m) { return m.n === m0.n && m.to === m0.to; })) { bad.push([o.mode, i, kind, "message misses the move of " + m0.n]); }
+          });
         } else {
           /* "no move would be enough": prove it for 1-4 days later */
           for (var s = 1; s <= 4; s++) {

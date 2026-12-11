@@ -106,6 +106,22 @@ function spread(route, inputs, fromKm, leaveDate, toPlace, arriveDate, anchors) 
   C.sort(function (x, y) { return x.p.km - y.p.km; });
   var pts = [{ p: { km: fromKm } }].concat(C).concat([{ p: toPlace }]), M = pts.length, INF = 1e9;
   var anI = []; pts.forEach(function (q, i) { if (q.an) { anI.push(i); } });
+  /* cost of a day from u to v: a day over the limit costs far more than any day within it;
+     within it, the closer to the pace the better. (Minimizing only the longest day let every
+     other day grow up to it.) */
+  var t = target(inputs), cost = [];
+  for (var u0 = 0; u0 < M; u0++) {
+    cost.push(new Array(M).fill(INF));
+    for (var v0 = u0 + 1; v0 < M; v0++) {
+      var dk0 = route.dist(pts[u0].p.km, pts[v0].p.km, inputs.mode);
+      if (dk0 < 5 && v0 !== M - 1) { continue; }
+      var ud = route.updn(pts[u0].p.km, pts[v0].p.km), dy = { dist: dk0, up: ud[0] }, ef = effort(dy, inputs);
+      var over = overLimit(dy, inputs, v0 === M - 1), L = limits(inputs);
+      var c0 = (ef - t) * (ef - t);
+      if (over) { c0 += 1e6 * (1 + Math.max(0, ef - L.km) + (L.wh !== null ? Math.max(0, wh(dy) - L.wh) / 10 : 0)); }
+      cost[u0][v0] = c0;
+    }
+  }
   var best = [], from = [];
   for (var k = 0; k <= K; k++) { best.push(new Array(M).fill(INF)); from.push(new Array(M).fill(-1)); }
   best[0][0] = 0;
@@ -113,11 +129,9 @@ function spread(route, inputs, fromKm, leaveDate, toPlace, arriveDate, anchors) 
     for (var v = 1; v < M; v++) {
       if ((k2 < K) === (v === M - 1)) { continue; }
       for (var u = 0; u < v; u++) {
-        if (best[k2 - 1][u] >= INF) { continue; }
+        if (best[k2 - 1][u] >= INF || cost[u][v] >= INF) { continue; }
         if (anI.some(function (w) { return w > u && w < v; })) { continue; }
-        var dk = route.dist(pts[u].p.km, pts[v].p.km, inputs.mode);
-        if (dk < 5 && v !== M - 1) { continue; }
-        var sc = Math.max(best[k2 - 1][u], dk);
+        var sc = best[k2 - 1][u] + cost[u][v];
         if (sc < best[k2][v] - 1e-9) { best[k2][v] = sc; from[k2][v] = u; }
       }
     }
@@ -251,7 +265,8 @@ function stopOptions(route, plan, i) {
 function edit(route, plan0, kind, i, arg, opts) {
   opts = opts || {};
   var plan = clone(plan0), inputs = plan.inputs;
-  if (opts.move && !moveBookingRaw(plan, opts.move.n, opts.move.to)) { return refuse(plan0, "no such booking"); }
+  var mv = opts.move ? [].concat(opts.move) : [];
+  for (var m0 = 0; m0 < mv.length; m0++) { if (!moveBookingRaw(plan, mv[m0].n, mv[m0].to)) { return refuse(plan0, "no such booking"); } }
   var days = plan.days, x = days[i], oldDays = clone(plan0.days), from = i;
   if (kind === "moveBooking") {
     if (!moveBookingRaw(plan, arg.n, arg.to)) { return refuse(plan0, "no such booking"); }
@@ -274,6 +289,11 @@ function edit(route, plan0, kind, i, arg, opts) {
     if (x.nights <= 1) { return refuse(plan0, "already one night"); }
     x.nights -= 1; if (x.rest && x.nights === 1) { x.rest = 0; }
   } else if (kind === "stopAt" || kind === "stopSooner" || kind === "goFurther") {
+    var bx = bookingOf(plan, x.n);
+    if (bx && bx.date === x.date && !opts.move) {
+      /* the stop is a booked night: changing it means changing the booking, so say that */
+      return refuse(plan0, "booked night", { n: x.n, date: x.date });
+    }
     var to, split = false;
     if (kind === "stopSooner") {
       var s = soonerStop(route, plan0, i);
@@ -316,11 +336,17 @@ function done(plan0, plan) { var m = describe(plan0, plan); return { plan: plan,
 function withOffer(route, plan0, kind, i, arg, opts, res) {
   if (opts.move || opts.noOffer || kind === "moveBooking") { return res; }
   var b = nextBooking(plan0, i); if (!b) { return res; }
+  /* later bookings, in trip order */
+  var later = [], seen = {};
+  for (var j = i + 1; j < plan0.days.length; j++) { var bj = bookingOf(plan0, plan0.days[j].n); if (bj && !seen[bj.n]) { seen[bj.n] = 1; later.push(bj); } }
   var tries = [1, 2, 3, 4, -1, -2];
-  for (var t = 0; t < tries.length; t++) {
-    var to = addDays(b.date, tries[t]);
-    var r2 = edit(route, plan0, kind, i, arg, { move: { n: b.n, to: to }, noOffer: true });
-    if (r2.ok) { res.detail = res.detail || {}; res.detail.offer = { n: b.n, from: b.date, to: to }; return res; }
+  /* first: move only the next booking; then: move every later booking by the same number of days */
+  for (var pass = 0; pass < (later.length > 1 ? 2 : 1); pass++) {
+    for (var t = 0; t < tries.length; t++) {
+      var moves = (pass === 0 ? [b] : later).map(function (x) { return { n: x.n, from: x.date, to: addDays(x.date, tries[t]) }; });
+      var r2 = edit(route, plan0, kind, i, arg, { move: moves, noOffer: true });
+      if (r2.ok) { res.detail = res.detail || {}; res.detail.offer = pass === 0 ? moves[0] : moves; return res; }
+    }
   }
   res.detail = res.detail || {}; res.detail.offer = null; res.detail.booking = b.n; res.detail.date = b.date;
   return res;
