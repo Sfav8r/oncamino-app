@@ -31,3 +31,12 @@ and Saint-Jean to Roncesvalles uses the Valcarlos road.
 
 Fresh plans are not copied from the live planner on purpose: its builder makes days the testers
 flagged (E24, E26). Existing trips keep their days through `fromSaved`.
+
+## Fixed scenarios
+
+`test/scenarios.json` holds the testing team's fixed scenarios: the four personas (M1–M4) with their
+bookings on exact nights, and the twelve stretch testers (A–F, walker plus bike or e-bike). Full persona
+rounds score exactly these plans. `test/scenarios.test.js` builds each one, places the bookings, then
+tries every edit on every day and checks the general rules after each: no new or longer day over the
+limit, bookings on their dates, rest nights kept or named, a message that matches the result, the same
+plan after a reload, no silent no-op, and one distance per day.
