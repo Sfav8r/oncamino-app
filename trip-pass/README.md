@@ -16,10 +16,17 @@ Replaces the earlier 60-day rule. Paul's rules, 12 Dec 2026:
 | Map, manual planner, saved itinerary, offline and SOS stay free | the pass gates only `trip-pass/ask`; nothing in the migration touches `public.*` |
 | Enforced on the server | all writes through `security definer` functions callable only by the service role; the app can read only its own pass (RLS) |
 
+## From the 60-day prototype (12 Dec)
+Kept: a minimal trip snapshot for the AI (route, mode, stage towns, dates, km, nights; never names, booking references, payment data or live coordinates); the per-route cautions (Napoleon closures, Labruja, Minho crossings, Inglés Compostela); an 18-second timeout and incomplete-answer check; no prompt or answer text stored; the page design and the quick-topic buttons; OpenAI as an optional provider (`TP_PROVIDER=openai`, `OPENAI_API_KEY`, `TRIP_PASS_MODEL`).
+Replaced: 60 days from first use (now: purchase to finish + 14 days, at most 12 months); topic-only requests (now: free questions, with off-topic declined and not counted); bearer codes (now: signed-in user + one saved trip); failed attempts counting (now: never counted); SQLite on a single server (now: Postgres functions in Supabase, row-locked).
+Added: a rate limit (20 requests per pass in 10 minutes, configurable).
+
 ## Files
 - `supabase/migrations/20261212_trip_pass.sql`: schema `trippass` (config, passes, events) and its functions.
 - `supabase/functions/trip-pass/`: Edge Function. `core.js` (rules, no vendor code), `ai.js` (Anthropic calls, cost per model from `TP_PRICES`), `sig.js` (Stripe signature check), `index.ts` (Supabase wrapper), `sources.json`.
 - `test/trip-pass.test.mjs`: tests on a real Postgres engine (PGlite).
+- `public/`: the staging page (the staging planner sets `window.OC_TP` with the API URL, session token, trip id and trip snapshot).
+- `test/serve-local.mjs`: runs everything locally (real database rules, stand-in AI and Stripe test signatures) on http://127.0.0.1:8799.
 
 ## Test
 ```

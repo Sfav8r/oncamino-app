@@ -1,0 +1,46 @@
+// Staging page for the AI Trip Pass. The staging planner provides the signed-in session and the saved trip:
+// window.OC_TP = { api: "<staging function URL>", token: "<session JWT>", trip_ref: "<saved trip id>", trip: {mode, route, stages:[{from,to,date,km,nights}]} }
+const by = (id) => document.getElementById(id), cfg = window.OC_TP || {};
+const msg = (t) => { by("message").textContent = t; };
+let busy = false;
+async function api(action, body) {
+  const r = await fetch(cfg.api + "/" + action, { method: "POST", cache: "no-store", headers: { Authorization: "Bearer " + cfg.token, "Content-Type": "application/json" }, body: JSON.stringify({ trip_ref: cfg.trip_ref, ...body }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { throw Object.assign(new Error(j.message || "Something went wrong. Nothing was counted."), { data: j }); }
+  return j;
+}
+const day = (s) => new Date(s).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+function render(st) {
+  by("lim-q").textContent = st.question_limit; by("lim-r").textContent = st.rebuild_limit;
+  by("buy").hidden = !!st.has_pass; by("panel").hidden = !st.has_pass;
+  if (!st.has_pass) { return; }
+  by("left").textContent = st.active ? `${st.questions_left} questions and ${st.rebuilds_left} rebuilds left` : "Your AI Trip Pass for this trip has ended";
+  const last = new Date(new Date(st.expires_at).getTime() - 1).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "Europe/Madrid" });
+  const capped = new Date(st.expires_at).getTime() >= new Date(st.hard_max_at).getTime();
+  by("dates").textContent = (st.active ? "Your pass runs through " : "It ran through ") + last +
+    (capped ? `: 12 months after you bought it (your planned finish, ${day(st.planned_finish + "T12:00:00")}, is later).` : `: 14 days after your planned finish, ${day(st.planned_finish + "T12:00:00")}.`);
+  by("warning").hidden = !st.warning; by("warning").textContent = st.warning || "";
+  by("ask").hidden = !st.active;
+}
+async function run(btn, task) {
+  if (busy) { return; } busy = true; if (btn) { btn.disabled = true; }
+  try { await task(); }
+  catch (e) { msg(navigator.onLine ? e.message : "The Guide needs an internet connection. Your offline map, saved plan and SOS work without one."); }
+  finally { busy = false; if (btn) { btn.disabled = false; } }
+}
+async function refresh() { render(await api("status", {})); }
+document.querySelectorAll("[data-q]").forEach((b) => b.addEventListener("click", () => { by("q").value = b.dataset.q; by("q").focus(); }));
+by("ask").addEventListener("submit", (e) => {
+  e.preventDefault();
+  run(e.submitter, async () => {
+    msg("Asking the Guide…"); by("answer-box").hidden = true;
+    const r = await api("ask", { text: by("q").value, trip: cfg.trip });
+    by("answer").textContent = r.reply; by("answer-box").hidden = false;
+    if (r.sos) { msg("Open the red SOS button in OnCamino now."); }
+    else { msg(r.counted ? "Answered." : "Not counted."); }
+    await refresh();
+  });
+});
+by("buy-btn").addEventListener("click", (e) => run(e.currentTarget, async () => { const r = await api("checkout", { planned_finish: by("finish").value }); location.href = r.url; }));
+by("finish-btn").addEventListener("click", (e) => run(e.currentTarget, async () => { await api("update_finish", { planned_finish: by("finish2").value }); msg("Finish date updated."); await refresh(); }));
+if (cfg.api && cfg.token && cfg.trip_ref) { run(null, refresh); } else { msg("Open this page from the staging planner while signed in."); by("buy").hidden = false; }

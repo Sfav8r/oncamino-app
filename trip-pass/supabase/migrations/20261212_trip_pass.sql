@@ -18,6 +18,7 @@ create table if not exists trippass.config (
   warn_questions     int  not null default 15,  -- warn when this many or fewer questions are left
   warn_rebuilds      int  not null default 2,
   pending_minutes    int  not null default 5,   -- a reservation not committed within this time stops holding a slot
+  rate_per_10min     int  not null default 20,  -- most requests per pass in 10 minutes (abuse and runaway-cost guard)
   updated_at         timestamptz not null default now()
 );
 insert into trippass.config (id) values (1) on conflict (id) do nothing;
@@ -105,6 +106,7 @@ begin
   select * into p from passes where user_id = p_user and trip_ref = p_trip for update;
   if not found or p.status <> 'active' then raise exception 'tp_no_pass'; end if;
   if p_at >= p.expires_at then raise exception 'tp_expired'; end if;
+  if (select count(*) from events where pass_id = p.id and created_at > p_at - interval '10 minutes') >= c.rate_per_10min then raise exception 'tp_slow_down'; end if;
   select count(*) into held from events where pass_id = p.id and kind = p_kind and state = 'pending'
     and created_at > p_at - make_interval(mins => c.pending_minutes);
   if p_kind = 'question' and p.questions_used + held >= p.question_limit then raise exception 'tp_questions_used_up'; end if;

@@ -25,12 +25,29 @@ const ERR = {
   tp_expired: [403, "expired", "Your AI Trip Pass for this trip has ended. " + FREE_NOTE],
   tp_questions_used_up: [429, "questions_used_up", "You've used all the questions in your AI Trip Pass. There are no extra charges. " + FREE_NOTE],
   tp_rebuilds_used_up: [429, "rebuilds_used_up", "You've used all the full itinerary rebuilds in your AI Trip Pass. You can still change single stages with the planner's buttons, and ask questions. " + FREE_NOTE],
+  tp_slow_down: [429, "slow_down", "That's a lot of questions in a few minutes. Please wait a moment and try again. Nothing was counted."],
   tp_trip_over: [400, "trip_over", "That trip's finish date is more than 14 days ago."],
   tp_wrong_amount: [400, "wrong_amount", "The payment didn't match the Trip Pass price."],
 };
 function code(e) { var m = String((e && e.message) || e).match(/tp_[a-z_]+/); return m ? m[0] : null; }
 function fail(e) { var c = code(e), x = ERR[c]; if (!x) { throw e; } return { status: x[0], body: { error: x[1], message: x[2] } }; }
 const ok = (body) => ({ status: 200, body });
+
+// Only a minimal, approved snapshot of the trip reaches the AI: route, travel mode, and each stage's towns, date and
+// distance. Never names, booking references, payment data or live coordinates (prototype rule, kept).
+export function tripSnapshot(t) {
+  if (!t || typeof t !== "object") { return null; }
+  const mode = ["foot", "bike", "ebike"].includes(t.mode) ? t.mode : null;
+  const route = ["frances", "central", "coastal", "ingles"].includes(t.route) ? t.route : "frances";
+  const clean = (v, n) => String(v == null ? "" : v).replace(/[^\p{L}\p{N} .,'()\/-]/gu, "").slice(0, n);
+  const stages = (Array.isArray(t.stages) ? t.stages : []).slice(0, 90).map((x) => ({
+    from: clean(x && x.from, 60), to: clean(x && x.to, 60),
+    date: /^\d{4}-\d\d-\d\d$/.test(String(x && x.date)) ? x.date : undefined,
+    km: Number.isFinite(+(x && x.km)) ? Math.round(+x.km * 10) / 10 : undefined,
+    nights: Number.isInteger(x && x.nights) && x.nights > 0 && x.nights < 8 ? x.nights : undefined,
+  }));
+  return { route, mode, stages };
+}
 
 export function warnText(st) {
   var w = st.warnings || [], out = [];
@@ -79,7 +96,7 @@ export async function handle(action, req, deps) {
     if (!st2.active) { return fail(new Error("tp_expired")); }
     // 3. Topic check (cheap model). Off-topic is declined and not counted; an emergency the rule missed goes to SOS.
     var cl;
-    try { cl = await deps.ai.classify(text, { trip: b.trip || null }); }
+    try { cl = await deps.ai.classify(text, { trip: tripSnapshot(b.trip) }); }
     catch (e) { return { status: 503, body: { error: "ai_down", message: "The Guide couldn't answer just now. Nothing was counted. Try again in a moment.", counted: false } }; }
     var cc = deps.ai.cost(cl.usage);
     if (cl.topic === "emergency") { await deps.sql("log_uncounted", { p_user: u.id, p_trip: trip, p_state: "sos", p_tin: cl.usage.in, p_tout: cl.usage.out, p_cost: cc, p_model: cl.model }); return ok({ reply: SOS_REPLY, sos: true, counted: false }); }
@@ -90,7 +107,7 @@ export async function handle(action, req, deps) {
     // 5. Answer. A failure (error, empty reply, a rebuild without a plan) frees the slot.
     var an;
     try {
-      an = await deps.ai.answer(text, { trip: b.trip || null, sources: deps.sources ? await deps.sources() : "" }, kind);
+      an = await deps.ai.answer(text, { trip: tripSnapshot(b.trip), sources: deps.sources ? await deps.sources() : "" }, kind);
       if (!an || !String(an.reply || "").trim()) { throw new Error("empty reply"); }
       if (kind === "rebuild" && !an.plan_request) { throw new Error("rebuild without a plan"); }
     } catch (e) {

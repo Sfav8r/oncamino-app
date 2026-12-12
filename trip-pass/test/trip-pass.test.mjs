@@ -3,7 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
-import { handle, SOS_REPLY, OFF_TOPIC_REPLY } from "../supabase/functions/trip-pass/core.js";
+import { handle, SOS_REPLY, OFF_TOPIC_REPLY, tripSnapshot } from "../supabase/functions/trip-pass/core.js";
+import { makeAI } from "../supabase/functions/trip-pass/ai.js";
 import { verifyStripe, signStripe } from "../supabase/functions/trip-pass/sig.js";
 
 const MIG = fs.readFileSync(new URL("../supabase/migrations/20261212_trip_pass.sql", import.meta.url), "utf8");
@@ -16,6 +17,7 @@ async function setup() {
   await db.exec(`create schema auth; create or replace function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.sub', true), '')::uuid $$;
     create role authenticated; create role service_role; create role anon;`);
   await db.exec(MIG);
+  await db.exec("update trippass.config set rate_per_10min = 100000"); // the rate limit has its own test
   const sql = async (name, a) => {
     const ks = Object.keys(a), vals = ks.map((k) => (a[k] instanceof Date ? a[k].toISOString() : a[k]));
     const r = await db.query(`select to_jsonb(trippass.${name}(${ks.map((k, i) => `${k} => $${i + 1}`).join(", ")})) as r`, vals);
@@ -189,4 +191,36 @@ test("database: the app can read only its own pass and can't change usage; costs
   await t.db.exec("reset role");
   const c = await t.db.query("select sum(cost_usd)::float s, sum(tokens_in)::int i from trippass.events where state = 'counted'");
   assert.ok(c.rows[0].s > 0 && c.rows[0].i === 1200);
+});
+
+test("rate limit: more than 20 requests in 10 minutes waits, nothing counted", async () => {
+  const t = await setup(); await t.db.exec("update trippass.config set rate_per_10min = 20"); await t.pay(U1, "trip", "2027-05-20");
+  for (let i = 0; i < 20; i++) { assert.equal((await t.call("ask", U1, { trip_ref: "trip", text: "Packing?" })).status, 200); }
+  const r = await t.call("ask", U1, { trip_ref: "trip", text: "Packing?" });
+  assert.equal(r.status, 429); assert.equal(r.body.error, "slow_down");
+  assert.equal((await t.call("status", U1, { trip_ref: "trip" })).body.questions_left, 130);
+  t.setClock("2026-12-12T10:11:00Z"); assert.equal((await t.call("ask", U1, { trip_ref: "trip", text: "Packing?" })).status, 200);
+});
+
+test("privacy: only towns, dates, km, nights and mode of the trip reach the AI", async () => {
+  const s = tripSnapshot({ mode: "ebike", route: "frances", guest: "Paul Bonelli", email: "x@y.z", lat: 42.1, stages: [{ from: "Burgos", to: "Hontanas<script>", date: "2027-05-03", km: 31.44, nights: 1, booking_ref: "BK-99", phone: "+34 600", lat: 42.3 }] });
+  assert.deepEqual(s, { route: "frances", mode: "ebike", stages: [{ from: "Burgos", to: "Hontanasscript", date: "2027-05-03", km: 31.4, nights: 1 }] });
+  const t = await setup(); await t.pay(U1, "trip", "2027-05-20"); let seen = null;
+  const orig = t.ai.answer; t.ai.answer = async (text, ctx, kind) => { seen = ctx.trip; return orig.call(t.ai, text, ctx, kind); };
+  await t.call("ask", U1, { trip_ref: "trip", text: "Is Hontanas a good stop?", trip: { mode: "foot", name: "Margaret", stages: [{ from: "Burgos", to: "Hontanas", guest: "M" }] } });
+  assert.deepEqual(seen, { route: "frances", mode: "foot", stages: [{ from: "Burgos", to: "Hontanas", date: undefined, km: undefined, nights: undefined }] });
+});
+
+test("AI adapters: a cut-off or incomplete answer is a failed reply; both vendors report token use", async () => {
+  const mk = (body, ok = true) => async () => ({ ok, status: ok ? 200 : 500, json: async () => body });
+  const a = makeAI({ ANTHROPIC_API_KEY: "k", TP_PRICES: JSON.stringify({ "claude-sonnet-5-5": [3, 15] }) }, mk({ content: [{ type: "text", text: "Half an ans" }], stop_reason: "max_tokens", usage: { input_tokens: 900, output_tokens: 700 } }));
+  await assert.rejects(a.answer("q", {}, "question"), (e) => e.usage.in === 900);
+  const b = makeAI({ ANTHROPIC_API_KEY: "k", TP_PRICES: JSON.stringify({ "claude-sonnet-5-5": [3, 15] }) }, mk({ content: [{ type: "text", text: "Fine <plan>{\"start\":\"León\"}</plan>" }], stop_reason: "end_turn", usage: { input_tokens: 1000, output_tokens: 200 } }));
+  const r = await b.answer("q", {}, "rebuild"); assert.equal(r.reply, "Fine"); assert.deepEqual(r.plan_request, { start: "León" });
+  assert.equal(b.cost(r.usage), (1000 * 3 + 200 * 15) / 1e6);
+  const o = makeAI({ TP_PROVIDER: "openai", OPENAI_API_KEY: "k", TRIP_PASS_MODEL: "m" }, mk({ status: "incomplete", output: [], usage: { input_tokens: 50, output_tokens: 0 } }));
+  await assert.rejects(o.answer("q", {}, "question"));
+  const o2 = makeAI({ TP_PROVIDER: "openai", OPENAI_API_KEY: "k", TRIP_PASS_MODEL: "m" }, mk({ status: "completed", output: [{ content: [{ type: "output_text", text: "Yes." }] }], usage: { input_tokens: 50, output_tokens: 3 } }));
+  assert.equal((await o2.answer("q", {}, "question")).reply, "Yes.");
+  assert.throws(() => makeAI({ TP_PROVIDER: "other" }));
 });

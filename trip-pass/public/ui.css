@@ -1,0 +1,23 @@
+:root{color-scheme:light;background:#f8f4e9;color:#14284b;font:112.5% system-ui,sans-serif}
+body{margin:0}
+main{max-width:42rem;margin:auto;padding:1.2rem}
+.brand{font-weight:750;letter-spacing:.05em}
+h1{font-size:2rem;margin-block:.2rem}
+h2{font-size:1.35rem}
+p{line-height:1.55}
+.note{border-left:.25rem solid #7b6029;padding-inline-start:.75rem}
+form{margin-block:1rem}
+label,select,input:not([type=checkbox]),button{display:block}
+label{font-weight:650;margin-block:.8rem .3rem}
+select,input:not([type=checkbox]),button{font:inherit;min-height:2.6rem;box-sizing:border-box}
+select,input:not([type=checkbox]){width:100%;max-width:25rem;border:1px solid #726a58;border-radius:.4rem;background:white;color:#14284b;padding:.3rem .5rem}
+button{background:#14284b;color:white;border:0;border-radius:.4rem;padding:.4rem 1rem;margin-top:.8rem}
+button:disabled{opacity:.65}
+a{color:#163c76}
+:focus-visible{outline:3px solid #906720;outline-offset:2px}
+#answer{white-space:pre-wrap;overflow-wrap:anywhere}
+textarea{font:inherit;width:100%;max-width:36rem;min-height:5.5rem;box-sizing:border-box;border:1px solid #726a58;border-radius:.4rem;padding:.5rem}
+.chips{display:flex;flex-wrap:wrap;gap:.4rem;margin:.4rem 0}
+.chips button{background:#fff;color:#14284b;border:1px solid #14284b;margin:0;min-height:2.75rem}
+.warn{background:#fff4e5;border-left:.25rem solid #b85c00;padding:.6rem .8rem}
+.free{background:#eef5ee;border-left:.25rem solid #2f6b3a;padding:.6rem .8rem}

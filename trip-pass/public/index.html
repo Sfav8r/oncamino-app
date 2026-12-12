@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>OnCamino AI Trip Pass (staging)</title>
+<link rel="stylesheet" href="ui.css">
+<script defer src="ui.js"></script>
+</head>
+<body>
+<main>
+<p class="brand">OnCamino</p>
+<h1>AI Trip Pass</h1>
+<p><strong>$30 once, for one saved Camino trip.</strong> Use it from the day you buy, months before you leave, until 14 days after your planned finish (at most 12 months).</p>
+<p>Ask about stages, rest days, beds, packing, luggage transfer, e-bike charging and changing your route. Up to <span id="lim-q">150</span> answered questions and <span id="lim-r">10</span> full itinerary rebuilds. Changing a single stage isn't a rebuild, and questions that fail or aren't about the Camino are never counted. No extra charges, ever.</p>
+<p class="free">The map, the manual planner, your saved itinerary, offline maps and SOS are free, with or without a pass.</p>
+<p class="note">Staging only: test payments, no real charges.</p>
+<p id="message" role="status" aria-live="polite"></p>
+<section id="buy" hidden aria-labelledby="buy-h">
+<h2 id="buy-h">Add the AI Trip Pass to this trip</h2>
+<label for="finish">Planned finish date</label><input id="finish" type="date">
+<button id="buy-btn" type="button">Buy for $30 (test)</button>
+</section>
+<section id="panel" hidden aria-labelledby="left">
+<h2 id="left"></h2>
+<p id="dates"></p>
+<p id="warning" class="warn" hidden></p>
+<form id="ask">
+<label for="q">Your question</label>
+<div class="chips" aria-label="Ideas">
+<button type="button" data-q="Is this stage too long for me, and where could I stop instead?">Stage planning</button>
+<button type="button" data-q="Where should I take my rest days on this trip?">Rest days</button>
+<button type="button" data-q="Which towns on my plan have few private rooms, so I should book early?">Beds</button>
+<button type="button" data-q="Where can I charge my e-bike on my plan, and what's my backup if a place can't?">Charging</button>
+<button type="button" data-q="How do luggage transfers work on my stages?">Luggage</button>
+<button type="button" data-q="Please rebuild my whole itinerary starting one week later, keeping my bookings.">Rebuild my plan</button>
+</div>
+<textarea id="q" maxlength="2000" required></textarea>
+<button type="submit">Ask the Guide</button>
+</form>
+<div id="answer-box" hidden><h2>The Guide</h2><p id="answer"></p></div>
+<details><summary>My trip's dates changed</summary>
+<label for="finish2">New planned finish</label><input id="finish2" type="date">
+<button id="finish-btn" type="button">Update my finish date</button>
+<p class="mut">Your questions and the 12-month limit stay as they are.</p>
+</details>
+</section>
+<p><a href="https://oncamino.app/">Back to the free OnCamino map</a></p>
+</main>
+</body>
+</html>
