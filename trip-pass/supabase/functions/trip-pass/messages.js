@@ -38,6 +38,9 @@ const M = {
   free_left: {
     en: "{n} free questions left.", es: "Te quedan {n} preguntas gratis.", de: "Noch {n} kostenlose Fragen.", fr: "Il te reste {n} questions gratuites.", it: "Ti restano {n} domande gratuite.", pt: "Restam {n} perguntas grátis.", ko: "무료 질문이 {n}개 남았습니다.",
   },
+  free_left_one: {
+    en: "1 free question left.", es: "Te queda 1 pregunta gratis.", de: "Noch 1 kostenlose Frage.", fr: "Il te reste 1 question gratuite.", it: "Ti resta 1 domanda gratuita.", pt: "Resta 1 pergunta grátis.", ko: "무료 질문이 1개 남았습니다.",
+  },
   expired: {
     en: "Your AI Trip Pass for this trip has ended.", es: "Tu AI Trip Pass para este viaje ha terminado.", de: "Dein AI Trip Pass für diese Reise ist abgelaufen.", fr: "Ton AI Trip Pass pour ce voyage est terminé.", it: "Il tuo AI Trip Pass per questo viaggio è scaduto.", pt: "Seu AI Trip Pass para esta viagem terminou.", ko: "이 여행의 AI Trip Pass가 종료되었습니다.",
   },

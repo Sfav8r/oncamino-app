@@ -333,3 +333,13 @@ test("languages: every message in all 7 languages; replies follow the app langua
   await T.call("ask", U1, { trip_ref: "trip", text: "¿Dónde descansar en Burgos?", lang: "es" }); assert.equal(seen, "es");
   const e = await T.call("ask", U2, { trip_ref: "none", text: "x", lang: "fr", rebuild: true }); assert.match(e.body.message, /AI Trip Pass/); assert.match(e.body.message, /restent gratuits/);
 });
+
+test("SOS words: plain phrasing in several languages goes to SOS even with no or an expired pass", async () => {
+  const { handle } = await import("../supabase/functions/trip-pass/core.js");
+  const calls = [];
+  const deps = { user: async () => ({ id: "00000000-0000-0000-0000-0000000000aa" }), now: () => new Date(), sql: async (n, a) => { calls.push(n); return {}; }, ai: { classify: async () => { throw new Error("must not be called"); }, cost: () => 0 } };
+  for (const text of ["we are lost near Hontanas", "I am lost", "my wife is hurt", "I can't walk any more, my knee", "estamos perdidos", "wir haben uns verlaufen", "nous sommes perdus", "ci siamo smarriti", "길을 잃었어요"]) {
+    const r = await handle("ask", { body: { trip_ref: "t", text } }, deps);
+    assert.equal(r.body.sos, true, text);
+  }
+});

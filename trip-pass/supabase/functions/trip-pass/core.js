@@ -17,7 +17,7 @@
 import { t } from "./messages.js";
 
 // Words that mean "send them to SOS now", checked before any AI call so it works even if the AI is down.
-const EMERGENCY = /\b(112|911|999|emergency|ambulance|bleeding|unconscious|heart attack|can'?t breathe|broken (leg|ankle|arm)|fell and|i'?m lost|we'?re lost|got lost|help me|attacked|assault|stalk|following me|chest pain|stroke|hypotherm|heat ?stroke|socorro|ayuda|perdid[oa]s?|herid[oa]s?|emergencia|notfall|hilfe|verletzt|urgence|au secours|blessée?|aiuto|emergenza|ferit[oa]|perdut[oa]|emergência|ferid[oa])\b/i;
+const EMERGENCY = /\b(112|911|999|emergency|ambulance|bleeding|unconscious|heart attack|can'?t breathe|broken (leg|ankle|arm)|fell and|fallen|(?:i'?m|i am|we'?re|we are|are|is|got|getting|been) lost|lost the (?:trail|path|way|route)|can'?t walk|injur(?:ed|y)|hurt|help me|attacked|assault|stalk|following me|chest pain|stroke|hypotherm|heat ?stroke|socorro|ayuda|perdid[oa]s?|herid[oa]s?|emergencia|notfall|hilfe|verletzt|verlaufen|urgence|au secours|bless[ée]e?s?|perdus?|aiuto|emergenza|ferit[oaie]|perdut[oaie]|smarrit[oaie]|emerg[êe]ncia|ferid[oa])\b/i;
 const EMERGENCY_KO = /응급|도와\s?주세요|살려\s?주세요|다쳤|길을\s?잃/; // Korean has no word boundaries for \b
 
 const ERR = {
@@ -154,7 +154,7 @@ export async function handle(action, req, deps) {
     var st3 = await status();
     if (hint) { an.reply += "\n\n" + t(lang, "hint"); }
     var out = { reply: an.reply, kind, plan: kind === "rebuild" ? an.plan : null, counted: true, free };
-    if (free) { out.free_left = st3.free_left; out.warning = st3.free_left > 0 ? t(lang, "free_left", st3.free_left) : t(lang, "free_used_up", st3.free_questions); }
+    if (free) { out.free_left = st3.free_left; out.warning = st3.free_left === 1 ? t(lang, "free_left_one") : st3.free_left > 0 ? t(lang, "free_left", st3.free_left) : t(lang, "free_used_up", st3.free_questions); }
     else { out.questions_left = st3.questions_left; out.rebuilds_left = st3.rebuilds_left; out.warning = warnText(st3, lang); }
     return ok(out);
   }
