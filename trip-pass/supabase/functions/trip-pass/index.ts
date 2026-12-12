@@ -49,7 +49,7 @@ const deps = {
   },
   stripe: {
     async checkout(a: { amount: number; currency: string; user_id: string; trip_ref: string; planned_finish: string; planned_start: string; lang: string }) {
-      if (!stripeKey.startsWith("sk_test_")) throw new Error("staging accepts Stripe test keys only");
+      if (!/^(sk|rk)_test_/.test(stripeKey)) throw new Error("staging accepts Stripe test keys only"); // rk_ = restricted key (Checkout Sessions: write)
       const f = new URLSearchParams({ mode: "payment", "line_items[0][price_data][currency]": a.currency, "line_items[0][price_data][unit_amount]": String(a.amount),
         "line_items[0][price_data][product_data][name]": "OnCamino AI Trip Pass (one trip)", "line_items[0][quantity]": "1",
         "metadata[user_id]": a.user_id, "metadata[trip_ref]": a.trip_ref, "metadata[planned_finish]": a.planned_finish, "metadata[planned_start]": a.planned_start, locale: ({ en: "en", es: "es", de: "de", fr: "fr", it: "it", pt: "pt", ko: "ko" } as Record<string, string>)[a.lang] || "auto",
