@@ -15,7 +15,7 @@
   if (!URL0 || L("ocTP") !== "1") { return; }
   window.OC_TP = 1;
 
-  var st = null, busy = false, msg = "", reply = null, ask = "", confirmRb = null, planOffer = null, comp = "", refundAsk = false, lastLoad = 0, synced = "";
+  var showReply = false, st = null, busy = false, msg = "", reply = null, ask = "", confirmRb = null, planOffer = null, comp = "", refundAsk = false, lastLoad = 0, synced = "";
   var LANG = (document.documentElement.lang || "en").slice(0, 2).toLowerCase();
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   /* replies: plain text with **bold**, "- " lists and blank-line paragraphs, escaped first */
@@ -93,7 +93,7 @@
     if (confirmRb) { h += '<div class="sum" role="alertdialog" style="background:#fff8ec"><p>' + esc(confirmRb) + '</p><div class="btns"><button type="button" data-a="tp-rbyes">Yes, rebuild</button><button type="button" data-a="tp-rbno">Cancel</button></div></div>'; }
     if (msg) { h += '<p class="note" role="status" style="font-weight:700">' + esc(msg) + "</p>"; }
     if (reply) {
-      h += '<div class="sum" style="background:#f4f8f4"><div>' + fmt(reply.reply || reply.message || "") + "</div>";
+      h += '<div class="sum" id="oc-tp-reply" style="background:#f4f8f4">' + (reply.q ? '<p class="note" style="margin:0 0 6px"><strong>You asked:</strong> ' + esc(reply.q) + "</p>" : "") + "<div>" + fmt(reply.reply || reply.message || "") + "</div>";
       if (reply.sos) { h += '<div class="btns"><button type="button" data-a="tp-sos" style="background:#b3261e;color:#fff">Open SOS</button><a href="tel:112" style="padding:12px 0">Call 112</a></div>'; }
       h += "</div>";
     }
@@ -116,6 +116,7 @@
     var had = document.activeElement && document.activeElement.id;
     var el = document.getElementById("oc-tp"), tmp = document.createElement("div"); tmp.innerHTML = html();
     if (el) { el.parentNode.replaceChild(tmp.firstChild, el); } else { anchor.parentNode.insertBefore(tmp.firstChild, anchor.nextSibling); }
+    if (showReply) { showReply = false; var rp = document.getElementById("oc-tp-reply"); if (rp && rp.scrollIntoView) { try { rp.scrollIntoView({ block: "start", behavior: "smooth" }); } catch (e) { rp.scrollIntoView(); } } return; }
     if (had === "oc-tp-q" || had === "oc-tp-c") { var f = document.getElementById(had); if (f) { f.focus(); try { f.setSelectionRange(f.value.length, f.value.length); } catch (e) {} } }
   }
   /* Speak a question (Safari and Chrome speech recognition); the words go into the box, then "Ask the Guide" sends them */
@@ -140,7 +141,7 @@
     call("ask", body, function (s, j) {
       if (s === 409 && j.error === "confirm") { confirmRb = j.message; return; }
       confirmRb = null;
-      if (s === 200) { reply = j; if (j.counted) { ask = ""; } if (j.plan) { planOffer = j.plan; } if (j.warning && !j.free) { msg = j.warning; } else if (j.free && j.warning) { msg = j.warning; } load(true); }
+      if (s === 200) { reply = j; reply.q = text; var tq = document.getElementById("oc-tp-q"); if (tq) { tq.value = ""; } ask = ""; showReply = true; if (j.plan) { planOffer = j.plan; } if (j.warning && !j.free) { msg = j.warning; } else if (j.free && j.warning) { msg = j.warning; } load(true); }
       else { msg = j.message || "Something went wrong. Nothing was counted."; if (j.error === "free_used_up" || j.error === "no_pass" || j.error === "expired" || /used_up/.test(j.error || "")) { load(true); } }
     });
   }
