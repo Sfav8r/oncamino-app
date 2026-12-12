@@ -26,6 +26,7 @@ const ERR = {
   tp_questions_used_up: [429, "questions_used_up", "You've used all the questions in your AI Trip Pass. There are no extra charges. " + FREE_NOTE],
   tp_rebuilds_used_up: [429, "rebuilds_used_up", "You've used all the full itinerary rebuilds in your AI Trip Pass. You can still change single stages with the planner's buttons, and ask questions. " + FREE_NOTE],
   tp_slow_down: [429, "slow_down", "That's a lot of questions in a few minutes. Please wait a moment and try again. Nothing was counted."],
+  tp_trip_too_far: [400, "trip_too_far", "Your trip ends more than 12 months from today, so a pass bought now would run out before you finish. Buy it within 12 months of your finish date."],
   tp_trip_over: [400, "trip_over", "That trip's finish date is more than 14 days ago."],
   tp_wrong_amount: [400, "wrong_amount", "The payment didn't match the Trip Pass price."],
 };
@@ -76,6 +77,8 @@ export async function handle(action, req, deps) {
     if (cur.has_pass) { return { status: 409, body: { error: "already", message: "This trip already has an AI Trip Pass." } }; }
     var fin = new Date(b.planned_finish + "T00:00:00Z");
     if (fin.getTime() + 15 * 864e5 <= at.getTime()) { return fail(new Error("tp_trip_over")); }
+    var cap = new Date(at.getTime()); cap.setUTCMonth(cap.getUTCMonth() + (cur.max_months || 12));
+    if (fin.getTime() + 14 * 864e5 > cap.getTime()) { return fail(new Error("tp_trip_too_far")); } /* the pass would run out before the trip ends */
     var s = await deps.stripe.checkout({ amount: cur.price_cents, currency: cur.currency, user_id: u.id, trip_ref: trip, planned_finish: b.planned_finish });
     return ok({ url: s.url, session: s.id });
   }
@@ -94,6 +97,12 @@ export async function handle(action, req, deps) {
     var st2 = await deps.sql("status", { p_user: u.id, p_trip: trip, p_at: at });
     if (!st2.has_pass) { return fail(new Error("tp_no_pass")); }
     if (!st2.active) { return fail(new Error("tp_expired")); }
+    // A full rebuild only comes from the "Rebuild my plan" button, after the user confirms it uses one rebuild.
+    var wantRebuild = b.rebuild === true;
+    if (wantRebuild) {
+      if (st2.rebuilds_left <= 0) { return fail(new Error("tp_rebuilds_used_up")); }
+      if (b.confirm !== true) { return { status: 409, body: { error: "confirm", rebuilds_left: st2.rebuilds_left, message: "This uses 1 of your " + st2.rebuilds_left + " full itinerary rebuild" + (st2.rebuilds_left === 1 ? "" : "s") + ". Continue?" } }; }
+    }
     // 3. Topic check (cheap model). Off-topic is declined and not counted; an emergency the rule missed goes to SOS.
     var cl;
     try { cl = await deps.ai.classify(text, { trip: tripSnapshot(b.trip) }); }
@@ -101,23 +110,29 @@ export async function handle(action, req, deps) {
     var cc = deps.ai.cost(cl.usage);
     if (cl.topic === "emergency") { await deps.sql("log_uncounted", { p_user: u.id, p_trip: trip, p_state: "sos", p_tin: cl.usage.in, p_tout: cl.usage.out, p_cost: cc, p_model: cl.model }); return ok({ reply: SOS_REPLY, sos: true, counted: false }); }
     if (cl.topic !== "camino") { await deps.sql("log_uncounted", { p_user: u.id, p_trip: trip, p_state: "declined", p_tin: cl.usage.in, p_tout: cl.usage.out, p_cost: cc, p_model: cl.model }); return ok({ reply: OFF_TOPIC_REPLY, declined: true, counted: false }); }
-    // 4. Hold one slot. A one-stage edit is an ordinary question, not a rebuild.
-    var kind = cl.kind === "rebuild" ? "rebuild" : "question", ev;
+    // 4. Hold one slot. Only the button makes a rebuild; anything else (a one-stage edit too) is a question.
+    var kind = wantRebuild ? "rebuild" : "question", ev, hint = !wantRebuild && cl.kind === "rebuild";
     try { ev = await deps.sql("reserve", { p_user: u.id, p_trip: trip, p_kind: kind, p_at: at }); } catch (e) { return fail(e); }
     // 5. Answer. A failure (error, empty reply, a rebuild without a plan) frees the slot.
     var an;
     try {
       an = await deps.ai.answer(text, { trip: tripSnapshot(b.trip), sources: deps.sources ? await deps.sources() : "" }, kind);
       if (!an || !String(an.reply || "").trim()) { throw new Error("empty reply"); }
-      if (kind === "rebuild" && !an.plan_request) { throw new Error("rebuild without a plan"); }
+      if (kind === "rebuild") {
+        // counted only if the planner engine builds a real plan from what the AI proposed
+        var built = an.plan_request && deps.buildPlan ? deps.buildPlan(an.plan_request, tripSnapshot(b.trip)) : null;
+        if (!built) { var eb = new Error("rebuild didn't build"); eb.usage = an.usage; eb.model = an.model; throw eb; }
+        an.plan = built;
+      }
     } catch (e) {
       var u2 = (e && e.usage) || { in: 0, out: 0 };
       await deps.sql("release", { p_event: ev, p_in: u2.in, p_out: u2.out, p_cost: deps.ai.cost(u2) + cc, p_model: (e && e.model) || "" });
-      return { status: 503, body: { error: "ai_failed", message: "The Guide couldn't finish that answer. Nothing was counted. Try again in a moment.", counted: false } };
+      return { status: 503, body: { error: kind === "rebuild" ? "rebuild_failed" : "ai_failed", message: kind === "rebuild" ? "The Guide couldn't make a plan the planner can build from that. Nothing was counted, so your rebuild is still there. Try saying it differently." : "The Guide couldn't finish that answer. Nothing was counted. Try again in a moment.", counted: false } };
     }
     await deps.sql("commit", { p_event: ev, p_in: an.usage.in, p_out: an.usage.out, p_cost: deps.ai.cost(an.usage) + cc, p_model: an.model });
     var st3 = await deps.sql("status", { p_user: u.id, p_trip: trip, p_at: at });
-    return ok({ reply: an.reply, kind: kind, plan_request: an.plan_request || null, sources: an.sources || [], counted: true,
+    if (hint) { an.reply += "\n\nTo rebuild your whole plan, tap “Rebuild my whole plan”. This answer counted as a question, not a rebuild."; }
+    return ok({ reply: an.reply, kind: kind, plan: kind === "rebuild" ? an.plan : null, sources: an.sources || [], counted: true,
       questions_left: st3.questions_left, rebuilds_left: st3.rebuilds_left, warning: warnText(st3) });
   }
   return { status: 404, body: { error: "action" } };
@@ -133,6 +148,7 @@ async function webhook(req, deps) {
   if (s.payment_status !== "paid" || !m.user_id || !m.trip_ref || !m.planned_finish) { return { status: 400, body: { error: "incomplete" } }; }
   try {
     var p = await deps.sql("grant_pass", { p_user: m.user_id, p_trip: m.trip_ref, p_finish: m.planned_finish, p_payment: s.id, p_amount: s.amount_total, p_currency: s.currency, p_at: new Date(s.created * 1000) });
+    if (p.review) { return ok({ pass: p.id, expires_at: p.expires_at, review: p.review }); }
     return ok({ pass: p.id, expires_at: p.expires_at });
   } catch (e) { return fail(e); }
 }

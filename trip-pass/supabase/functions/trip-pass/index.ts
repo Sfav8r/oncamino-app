@@ -6,9 +6,11 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { handle } from "./core.js";
 import { makeAI } from "./ai.js";
 import { verifyStripe } from "./sig.js";
+import { loadEngine, buildPlan } from "./engine.js";
 import SOURCES from "./sources.json" with { type: "json" };
 
 const env = Deno.env.toObject();
+const ENGINE = loadEngine(await Deno.readTextFile(new URL("./oncamino-engine.js", import.meta.url)));
 const db = postgres(env.SUPABASE_DB_URL, { prepare: false, max: 3 });
 const ARGS: Record<string, string[]> = {
   status: ["p_user", "p_trip", "p_at"], update_finish: ["p_user", "p_trip", "p_finish"], reserve: ["p_user", "p_trip", "p_kind", "p_at"],
@@ -25,6 +27,7 @@ async function sql(name: string, a: Record<string, unknown>) {
 const stripeKey = env.STRIPE_SECRET_KEY || "";
 const deps = {
   sql, now: () => new Date(), ai: makeAI(env),
+  buildPlan: (req: unknown, snap: unknown) => buildPlan(ENGINE, req, snap),
   sources: async () => SOURCES.map((s: { t: string; d: string; src: string }) => `- ${s.t} (${s.src}, ${s.d})`).join("\n"),
   async user(req: { token?: string }) {
     if (!req.token) return null;

@@ -21,3 +21,5 @@ textarea{font:inherit;width:100%;max-width:36rem;min-height:5.5rem;box-sizing:bo
 .chips button{background:#fff;color:#14284b;border:1px solid #14284b;margin:0;min-height:2.75rem}
 .warn{background:#fff4e5;border-left:.25rem solid #b85c00;padding:.6rem .8rem}
 .free{background:#eef5ee;border-left:.25rem solid #2f6b3a;padding:.6rem .8rem}
+button.secondary{background:#fff;color:#14284b;border:1px solid #14284b}
+#rb-btn{margin-top:.6rem}

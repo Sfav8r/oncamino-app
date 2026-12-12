@@ -13,7 +13,7 @@
 <p class="brand">OnCamino</p>
 <h1>AI Trip Pass</h1>
 <p><strong>$30 once, for one saved Camino trip.</strong> Use it from the day you buy, months before you leave, until 14 days after your planned finish (at most 12 months).</p>
-<p>Ask about stages, rest days, beds, packing, luggage transfer, e-bike charging and changing your route. Up to <span id="lim-q">150</span> answered questions and <span id="lim-r">10</span> full itinerary rebuilds. Changing a single stage isn't a rebuild, and questions that fail or aren't about the Camino are never counted. No extra charges, ever.</p>
+<p>Ask about stages, rest days, beds, packing, luggage transfer, e-bike charging and changing your route. Up to <span id="lim-q">150</span> answered questions and <span id="lim-r">10</span> full itinerary rebuilds. A rebuild only happens when you tap “Rebuild my whole plan” and confirm; changing a single stage is just a question. Questions that fail or aren't about the Camino are never counted. No extra charges, ever.</p>
 <p class="free">The map, the manual planner, your saved itinerary, offline maps and SOS are free, with or without a pass.</p>
 <p class="note">Staging only: test payments, no real charges.</p>
 <p id="message" role="status" aria-live="polite"></p>
@@ -34,11 +34,13 @@
 <button type="button" data-q="Which towns on my plan have few private rooms, so I should book early?">Beds</button>
 <button type="button" data-q="Where can I charge my e-bike on my plan, and what's my backup if a place can't?">Charging</button>
 <button type="button" data-q="How do luggage transfers work on my stages?">Luggage</button>
-<button type="button" data-q="Please rebuild my whole itinerary starting one week later, keeping my bookings.">Rebuild my plan</button>
 </div>
 <textarea id="q" maxlength="2000" required></textarea>
 <button type="submit">Ask the Guide</button>
+<button type="button" id="rb-btn" class="secondary">Rebuild my whole plan…</button>
+<div id="rb-confirm" class="warn" hidden><p id="rb-msg"></p><button type="button" id="rb-yes">Yes, rebuild</button> <button type="button" id="rb-no" class="secondary">Cancel</button></div>
 </form>
+<div id="plan-box" hidden><h2>Your new plan</h2><p id="plan-sum"></p></div>
 <div id="answer-box" hidden><h2>The Guide</h2><p id="answer"></p></div>
 <details><summary>My trip's dates changed</summary>
 <label for="finish2">New planned finish</label><input id="finish2" type="date">

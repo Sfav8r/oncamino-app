@@ -4,11 +4,13 @@ Replaces the earlier 60-day rule. Paul's rules, 12 Dec 2026:
 
 | Rule | Where it's enforced |
 |---|---|
+| No pass for a trip that ends after its 12 months | `checkout` refuses it ("Buy it within 12 months of your finish date"); a payment that still arrives gets its pass and a `review` note, never lost |
 | $30 once, for one saved Camino trip | `trippass.config.price_cents`; `grant_pass` checks the paid amount; one pass per `(user_id, trip_ref)` |
 | Access from purchase until 14 days after the planned finish or 12 months after purchase, whichever is first | `trippass.expiry()`; `hard_max_at` is set once at purchase and never changes |
 | Changing the same trip's dates doesn't reset usage or extend the 12 months | `update_finish` only moves `expires_at`, capped by `hard_max_at`; a second purchase for the same trip is refused |
 | Camino questions only; off-topic declined and not counted; no bookings | topic check in `core.js` (`classify`), `GUIDE_RULES` in `ai.js`; declined requests are logged as `declined`, never counted |
 | 150 answered questions, 10 full rebuilds (test values, configurable) | `trippass.config` (new passes copy the limits at purchase); `reserve` / `commit` / `release` with a row lock, so overlapping requests can't overspend |
+| A rebuild only from the "Rebuild my whole plan" button, after confirming "This uses 1 of your N rebuilds"; counted only when the planner engine builds a real plan (server-side, `engine.js` + `oncamino-engine.js`) |  `ask` with `rebuild: true, confirm: true`; anything the AI thinks is a rebuild without the button is answered as a question |
 | One-stage edits aren't rebuilds; failed replies and declined questions don't count | `kind: stage_edit` is counted as a question; `release` on any AI error, empty reply or a rebuild without a plan |
 | Show what's left and warn before running out; no automatic overage | `status` returns what's left and warnings (≤ 15 questions, ≤ 2 rebuilds, ≤ 7 days); at 0 the Guide stops with "no extra charges" |
 | Nothing unconfirmed shown as confirmed | `GUIDE_RULES` + `sources.json` (only places that confirmed charging/storage to OnCamino, with dates) |
@@ -26,6 +28,7 @@ Added: a rate limit (20 requests per pass in 10 minutes, configurable).
 - `supabase/functions/trip-pass/`: Edge Function. `core.js` (rules, no vendor code), `ai.js` (Anthropic calls, cost per model from `TP_PRICES`), `sig.js` (Stripe signature check), `index.ts` (Supabase wrapper), `sources.json`.
 - `test/trip-pass.test.mjs`: tests on a real Postgres engine (PGlite).
 - `public/`: the staging page (the staging planner sets `window.OC_TP` with the API URL, session token, trip id and trip snapshot).
+- `supabase/functions/trip-pass/oncamino-engine.js`: copy of the engine build (engine branch); copy it again when the engine changes.
 - `test/serve-local.mjs`: runs everything locally (real database rules, stand-in AI and Stripe test signatures) on http://127.0.0.1:8799.
 
 ## Test

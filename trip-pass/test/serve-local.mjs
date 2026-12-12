@@ -3,14 +3,16 @@ import http from "node:http"; import fs from "node:fs"; import path from "node:p
 import { PGlite } from "@electric-sql/pglite";
 import { handle } from "../supabase/functions/trip-pass/core.js";
 import { verifyStripe, signStripe } from "../supabase/functions/trip-pass/sig.js";
+import { loadEngine, buildPlan } from "../supabase/functions/trip-pass/engine.js";
+const ENGINE = loadEngine(fs.readFileSync(new URL("../supabase/functions/trip-pass/oncamino-engine.js", import.meta.url), "utf8"));
 const db = new PGlite();
 await db.exec(`create schema auth; create or replace function auth.uid() returns uuid language sql stable as $$ select null::uuid $$; create role authenticated; create role service_role;`);
 await db.exec(fs.readFileSync(new URL("../supabase/migrations/20261212_trip_pass.sql", import.meta.url), "utf8"));
 const sql = async (name, a) => { const ks = Object.keys(a), v = ks.map((k) => (a[k] instanceof Date ? a[k].toISOString() : a[k])); return (await db.query(`select to_jsonb(trippass.${name}(${ks.map((k, i) => `${k} => $${i + 1}`).join(", ")})) as r`, v)).rows[0].r; };
 const W = "whsec_local"; let clock = new Date("2026-12-12T10:00:00Z");
 const ai = { cost: () => 0.002, async classify(t) { return { topic: /lasagna/i.test(t) ? "off_topic" : "camino", kind: /rebuild/i.test(t) ? "rebuild" : "question", usage: { in: 1, out: 1 }, model: "stub" }; },
-  async answer(t, c, k) { return { reply: "Stand-in answer for: " + t, plan_request: k === "rebuild" ? { start: "x" } : null, usage: { in: 1, out: 1 }, model: "stub" }; } };
-const deps = { sql, ai, now: () => clock, sources: async () => "", user: async (r) => (r.token ? { id: r.token } : null),
+  async answer(t, c, k) { return { reply: "Stand-in answer for: " + t, plan_request: k === "rebuild" ? { start: "Burgos", date: "2027-05-10", pace: 1 } : null, usage: { in: 1, out: 1 }, model: "stub" }; } };
+const deps = { sql, ai, now: () => clock, buildPlan: (r, sn) => buildPlan(ENGINE, r, sn), sources: async () => "", user: async (r) => (r.token ? { id: r.token } : null),
   stripe: { checkout: async (a) => { // test mode: pay at once and send ourselves the signed webhook, as Stripe would
       const s = { id: "cs_test_" + Date.now(), payment_status: "paid", amount_total: a.amount, currency: a.currency, created: Math.floor(clock / 1000), metadata: { user_id: a.user_id, trip_ref: a.trip_ref, planned_finish: a.planned_finish } };
       const raw = JSON.stringify({ type: "checkout.session.completed", livemode: false, data: { object: s } });

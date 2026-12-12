@@ -38,6 +38,7 @@ create table if not exists trippass.passes (
   status           text not null default 'active' check (status in ('active', 'refunded', 'revoked')),
   payment_ref      text not null unique,          -- Stripe Checkout session id (test mode in staging)
   amount_cents     int not null,
+  review           text,                          -- set when a paid pass needs a look (e.g. refund): never blocks the grant
   currency         text not null,
   updated_at       timestamptz not null default now(),
   unique (user_id, trip_ref)                      -- one pass per saved trip
@@ -76,9 +77,13 @@ begin
   select * into c from config where id = 1;
   if p_amount <> c.price_cents or lower(p_currency) <> c.currency then raise exception 'tp_wrong_amount'; end if;
   hm := p_at + make_interval(months => c.max_months);
-  if expiry(p_finish, hm, c.days_after_finish) <= p_at then raise exception 'tp_trip_over'; end if;
-  insert into passes (user_id, trip_ref, purchased_at, planned_finish, hard_max_at, expires_at, question_limit, rebuild_limit, payment_ref, amount_cents, currency)
-  values (p_user, p_trip, p_at, p_finish, hm, expiry(p_finish, hm, c.days_after_finish), c.question_limit, c.rebuild_limit, p_payment, p_amount, lower(p_currency))
+  -- Dates are checked before checkout. A payment that still arrives for a trip already over, or ending after the
+  -- 12 months, gets its pass anyway (money taken = pass given) and is flagged for Paul to review or refund.
+  insert into passes (user_id, trip_ref, purchased_at, planned_finish, hard_max_at, expires_at, question_limit, rebuild_limit, payment_ref, amount_cents, currency, review)
+  values (p_user, p_trip, p_at, p_finish, hm, expiry(p_finish, hm, c.days_after_finish), c.question_limit, c.rebuild_limit, p_payment, p_amount, lower(p_currency),
+    case when expiry(p_finish, hm, c.days_after_finish) <= p_at then 'trip already over at payment: refund'
+         when (p_finish + (c.days_after_finish + 1))::timestamp at time zone 'Europe/Madrid' > hm then 'trip ends after the 12 months: check with the buyer'
+         else null end)
   returning * into p;
   return p;
 end $$;
@@ -155,7 +160,7 @@ begin
   select * into p from passes where user_id = p_user and trip_ref = p_trip;
   if not found or p.status <> 'active' then
     return jsonb_build_object('has_pass', false, 'price_cents', c.price_cents, 'currency', c.currency,
-      'question_limit', c.question_limit, 'rebuild_limit', c.rebuild_limit);
+      'question_limit', c.question_limit, 'rebuild_limit', c.rebuild_limit, 'max_months', c.max_months);
   end if;
   ql := greatest(p.question_limit - p.questions_used, 0); rl := greatest(p.rebuild_limit - p.rebuilds_used, 0);
   if p_at >= p.expires_at then w := w || 'expired'::text;

@@ -5,6 +5,8 @@ import fs from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { handle, SOS_REPLY, OFF_TOPIC_REPLY, tripSnapshot } from "../supabase/functions/trip-pass/core.js";
 import { makeAI } from "../supabase/functions/trip-pass/ai.js";
+import { loadEngine, buildPlan } from "../supabase/functions/trip-pass/engine.js";
+const ENGINE = loadEngine(fs.readFileSync(new URL("../supabase/functions/trip-pass/oncamino-engine.js", import.meta.url), "utf8"));
 import { verifyStripe, signStripe } from "../supabase/functions/trip-pass/sig.js";
 
 const MIG = fs.readFileSync(new URL("../supabase/migrations/20261212_trip_pass.sql", import.meta.url), "utf8");
@@ -39,11 +41,12 @@ async function setup() {
       if (this.mode === "fail") { const e = new Error("timeout"); e.usage = { in: 500, out: 0, model: "answer" }; throw e; }
       if (this.mode === "empty") { return { reply: "  ", usage: { in: 500, out: 0, model: "answer" }, model: "answer" }; }
       if (kind === "rebuild" && this.mode === "noplan") { return { reply: "Here is a new plan.", usage: { in: 900, out: 300, model: "answer" }, model: "answer" }; }
-      return { reply: "Answer about the Camino.", plan_request: kind === "rebuild" ? { start: "Saint-Jean-Pied-de-Port", date: "2027-05-01" } : null, usage: { in: 1200, out: 250, model: "answer" }, model: "answer" };
+      if (kind === "rebuild" && this.mode === "badplan") { return { reply: "Here is a new plan.", plan_request: { start: "Atlantis", date: "2027-05-01" }, usage: { in: 900, out: 300, model: "answer" }, model: "answer" }; }
+      return { reply: "Answer about the Camino.", plan_request: kind === "rebuild" ? { start: "Saint-Jean-Pied-de-Port", date: "2027-05-01", pace: 1 } : null, usage: { in: 1200, out: 250, model: "answer" }, model: "answer" };
     },
   };
   const deps = {
-    sql, ai, now: () => clock, sources: async () => "",
+    sql, ai, now: () => clock, sources: async () => "", buildPlan: (r, sn) => buildPlan(ENGINE, r, sn),
     user: async (req) => (req.token ? { id: req.token } : null),
     stripe: { checkout: async (a) => ({ url: "https://checkout.stripe.test/s", id: "cs_test_" + a.trip_ref }), verify: (raw, sig) => verifyStripe(raw, sig, WHSEC, clock.getTime() / 1000) },
   };
@@ -106,22 +109,49 @@ test("150 questions: warning near the end, then refused with no extra charge; fa
   assert.deepEqual(ev.rows, [{ state: "counted", n: 150 }, { state: "failed", n: 2 }]);
 });
 
-test("10 rebuilds counted separately; one-stage edits count as questions, not rebuilds; rebuild without a plan isn't counted", async () => {
+test("rebuilds come only from the button, after confirming; one-stage edits and AI-guessed rebuilds are questions", async () => {
   const t = await setup(); await t.pay(U1, "trip", "2027-05-20");
   const e = await t.call("ask", U1, { trip_ref: "trip", text: "Move my stop on day 12 to Hontanas" });
   assert.equal(e.body.kind, "question"); assert.equal(e.body.rebuilds_left, 10); assert.equal(e.body.questions_left, 149);
-  t.ai.mode = "noplan"; assert.equal((await t.call("ask", U1, { trip_ref: "trip", text: "Re-plan my whole trip for June" })).status, 503); t.ai.mode = "ok";
+  const g = await t.call("ask", U1, { trip_ref: "trip", text: "Re-plan my whole trip for June" });
+  assert.equal(g.body.kind, "question", "the AI thinking it's a rebuild doesn't spend one"); assert.equal(g.body.rebuilds_left, 10); assert.equal(g.body.plan, null);
+  assert.match(g.body.reply, /tap “Rebuild my whole plan”/);
+  const c = await t.call("ask", U1, { trip_ref: "trip", text: "Start a week later", rebuild: true });
+  assert.equal(c.status, 409); assert.equal(c.body.error, "confirm"); assert.match(c.body.message, /uses 1 of your 10 full itinerary rebuilds/);
+  assert.equal(t.ai.calls, 2, "no AI call before confirming");
+  const r = await t.call("ask", U1, { trip_ref: "trip", text: "Start a week later", rebuild: true, confirm: true });
+  assert.equal(r.status, 200); assert.equal(r.body.kind, "rebuild"); assert.equal(r.body.rebuilds_left, 9); assert.equal(r.body.questions_left, 148);
+  assert.equal(r.body.plan.inputs.start, "Saint-Jean-Pied-de-Port"); assert.ok(r.body.plan.days.length > 20, "a real plan from the engine");
+});
+
+test("a rebuild counts only when the planner builds it; 10 rebuilds, then questions still work", async () => {
+  const t = await setup(); await t.pay(U1, "trip", "2027-05-20");
+  for (const m of ["noplan", "badplan", "fail"]) {
+    t.ai.mode = m; const f = await t.call("ask", U1, { trip_ref: "trip", text: "Start in June", rebuild: true, confirm: true });
+    assert.equal(f.status, 503, m); assert.equal(f.body.counted, false); assert.equal(f.body.error, "rebuild_failed");
+  }
+  t.ai.mode = "ok"; assert.equal((await t.call("status", U1, { trip_ref: "trip" })).body.rebuilds_left, 10, "failed rebuilds not counted");
   let r;
-  for (let i = 0; i < 10; i++) { r = await t.call("ask", U1, { trip_ref: "trip", text: "Re-plan my whole trip starting a week later" }); assert.equal(r.status, 200); assert.ok(r.body.plan_request); }
-  assert.equal(r.body.rebuilds_left, 0); assert.equal(r.body.questions_left, 149);
-  const x = await t.call("ask", U1, { trip_ref: "trip", text: "Rebuild it again please" });
+  for (let i = 0; i < 10; i++) { r = await t.call("ask", U1, { trip_ref: "trip", text: "Start a week later", rebuild: true, confirm: true }); assert.equal(r.status, 200); }
+  assert.equal(r.body.rebuilds_left, 0); assert.equal(r.body.questions_left, 150);
+  const x = await t.call("ask", U1, { trip_ref: "trip", text: "Again please", rebuild: true, confirm: true });
   assert.equal(x.status, 429); assert.equal(x.body.error, "rebuilds_used_up"); assert.match(x.body.message, /single stages/);
   assert.equal((await t.call("ask", U1, { trip_ref: "trip", text: "Is Hontanas a good stop?" })).status, 200, "questions still work after rebuilds run out");
 });
 
+test("the server builds rebuilds with the planner engine: real towns, the trip's own mode and end", async () => {
+  const snap = { mode: "ebike", route: "frances", stages: [{ from: "León", to: "Mansilla de las Mulas", date: "2027-05-03" }, { from: "Ponferrada", to: "Sarria" }] };
+  const p = buildPlan(ENGINE, { pace: "easy", batteryWh: 625 }, snap);
+  assert.equal(p.inputs.start, "León"); assert.equal(p.inputs.mode, "ebike"); assert.equal(p.inputs.end, "Sarria"); assert.equal(p.inputs.pace, 0);
+  assert.equal(p.days[p.days.length - 1].n, "Sarria"); assert.equal(p.days[0].date, "2027-05-03");
+  assert.equal(buildPlan(ENGINE, { start: "Atlantis", date: "2027-05-01" }, null), null);
+  assert.equal(buildPlan(ENGINE, { start: "Sarria", end: "León", date: "2027-05-01" }, null), null, "end before start");
+  assert.equal(buildPlan(ENGINE, { start: "Sarria", date: "May 1st" }, null), null);
+});
+
 test("rebuild warning before the last two; reservations can't overspend when requests overlap", async () => {
   const t = await setup(); await t.pay(U1, "trip", "2027-05-20");
-  for (let i = 0; i < 8; i++) { await t.call("ask", U1, { trip_ref: "trip", text: "Rebuild my plan" }); }
+  for (let i = 0; i < 8; i++) { await t.call("ask", U1, { trip_ref: "trip", text: "Rebuild my plan", rebuild: true, confirm: true }); }
   const st = (await t.call("status", U1, { trip_ref: "trip" })).body; assert.match(st.warning, /Only 2 full itinerary rebuilds left/);
   const at = new Date("2026-12-12T10:00:00Z");
   const a = await t.sql("reserve", { p_user: U1, p_trip: "trip", p_kind: "rebuild", p_at: at });
@@ -163,10 +193,11 @@ test("payments: only a signed, paid, test-mode $30 session grants a pass, once",
   assert.equal((await t.pay(U1, "a", "2027-05-20", { live: true })).status, 400, "live mode refused in staging");
   assert.equal((await t.pay(U1, "a", "2027-05-20", { status: "unpaid" })).status, 400);
   assert.equal((await t.pay(U1, "a", "2027-05-20", { amount: 999 })).status, 400);
-  assert.equal((await t.pay(U1, "b", "2026-11-01")).status, 400, "trip already over");
+  assert.equal((await t.call("checkout", U1, { trip_ref: "b", planned_finish: "2026-11-01" })).body.error, "trip_over", "checkout refuses a trip already over");
+  const late = await t.pay(U1, "b", "2026-11-01"); assert.equal(late.status, 200, "but a payment that arrives anyway still gets its pass"); assert.match(late.body.review, /refund/);
   const ok1 = await t.pay(U1, "a", "2027-05-20"), ok2 = await t.pay(U1, "a", "2027-05-20");
   assert.equal(ok1.status, 200); assert.equal(ok2.body.pass, ok1.body.pass, "duplicate webhook: same pass");
-  assert.equal((await t.db.query("select count(*)::int n from trippass.passes")).rows[0].n, 1);
+  assert.equal((await t.db.query("select count(*)::int n from trippass.passes where trip_ref = 'a'")).rows[0].n, 1);
   assert.equal((await t.call("ask", U2, { trip_ref: "a", text: "Packing?" })).status, 402, "a pass belongs to its buyer");
   assert.equal((await t.call("ask", null, { trip_ref: "a", text: "Packing?" })).status, 401);
 });
@@ -223,4 +254,13 @@ test("AI adapters: a cut-off or incomplete answer is a failed reply; both vendor
   const o2 = makeAI({ TP_PROVIDER: "openai", OPENAI_API_KEY: "k", TRIP_PASS_MODEL: "m" }, mk({ status: "completed", output: [{ content: [{ type: "output_text", text: "Yes." }] }], usage: { input_tokens: 50, output_tokens: 3 } }));
   assert.equal((await o2.answer("q", {}, "question")).reply, "Yes.");
   assert.throws(() => makeAI({ TP_PROVIDER: "other" }));
+});
+
+test("a pass can't be bought for a trip that ends after its 12 months", async () => {
+  const t = await setup();
+  const far = await t.call("checkout", U1, { trip_ref: "far", planned_finish: "2027-12-01" }); // finish + 14 days = 15 Dec > 12 Dec 2027
+  assert.equal(far.status, 400); assert.equal(far.body.error, "trip_too_far"); assert.match(far.body.message, /within 12 months of your finish/);
+  const edge = await t.call("checkout", U1, { trip_ref: "edge", planned_finish: "2027-11-27" }); // finish + 14 = 11 Dec: fits
+  assert.equal(edge.status, 200);
+  const odd = await t.pay(U1, "far", "2027-12-01"); assert.equal(odd.status, 200); assert.match(odd.body.review, /after the 12 months/, "paid anyway: flagged, never lost");
 });

@@ -41,6 +41,22 @@ by("ask").addEventListener("submit", (e) => {
     await refresh();
   });
 });
+// Rebuild: only from this button, and only after the user confirms it uses one rebuild.
+async function rebuild(confirm) {
+  const body = { text: by("q").value || "Rebuild my whole plan with the same start, dates and pace, keeping my bookings.", trip: cfg.trip, rebuild: true, confirm };
+  const r = await fetch(cfg.api + "/ask", { method: "POST", cache: "no-store", headers: { Authorization: "Bearer " + cfg.token, "Content-Type": "application/json" }, body: JSON.stringify({ trip_ref: cfg.trip_ref, ...body }) });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 409 && j.error === "confirm") { by("rb-msg").textContent = j.message; by("rb-confirm").hidden = false; by("rb-yes").focus(); return; }
+  by("rb-confirm").hidden = true;
+  if (!r.ok) { throw new Error(j.message || "Something went wrong. Nothing was counted."); }
+  by("answer").textContent = j.reply; by("answer-box").hidden = false;
+  const d = j.plan.days, last = d[d.length - 1];
+  by("plan-sum").textContent = `${d.length} stops from ${j.plan.inputs.start}, arriving in ${last.n} on ${day(last.date + "T12:00:00")}. Open it in the planner to keep it.`;
+  by("plan-box").hidden = false; window.OC_TP_NEWPLAN = j.plan; msg("Rebuilt."); await refresh();
+}
+by("rb-btn").addEventListener("click", (e) => run(e.currentTarget, () => rebuild(false)));
+by("rb-yes").addEventListener("click", (e) => run(e.currentTarget, () => rebuild(true)));
+by("rb-no").addEventListener("click", () => { by("rb-confirm").hidden = true; msg("Nothing changed."); });
 by("buy-btn").addEventListener("click", (e) => run(e.currentTarget, async () => { const r = await api("checkout", { planned_finish: by("finish").value }); location.href = r.url; }));
 by("finish-btn").addEventListener("click", (e) => run(e.currentTarget, async () => { await api("update_finish", { planned_finish: by("finish2").value }); msg("Finish date updated."); await refresh(); }));
 if (cfg.api && cfg.token && cfg.trip_ref) { run(null, refresh); } else { msg("Open this page from the staging planner while signed in."); by("buy").hidden = false; }
