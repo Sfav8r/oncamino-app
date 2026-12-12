@@ -14,11 +14,14 @@
 <h1>AI Trip Pass</h1>
 <p><strong>$30 once, for one saved Camino trip.</strong> Use it from the day you buy, months before you leave, until 14 days after your planned finish (at most 12 months).</p>
 <p>Ask about stages, rest days, beds, packing, luggage transfer, e-bike charging and changing your route. Up to <span id="lim-q">150</span> answered questions and <span id="lim-r">10</span> full itinerary rebuilds. A rebuild only happens when you tap “Rebuild my whole plan” and confirm; changing a single stage is just a question. Questions that fail or aren't about the Camino are never counted. No extra charges, ever.</p>
+<p>Try it first: 3 free questions per account.</p>
 <p class="free">The map, the manual planner, your saved itinerary, offline maps and SOS are free, with or without a pass.</p>
 <p class="note">Staging only: test payments, no real charges.</p>
 <p id="message" role="status" aria-live="polite"></p>
 <section id="buy" hidden aria-labelledby="buy-h">
 <h2 id="buy-h">Add the AI Trip Pass to this trip</h2>
+<p id="free-left"></p>
+<label for="start">Planned start date</label><input id="start" type="date">
 <label for="finish">Planned finish date</label><input id="finish" type="date">
 <button id="buy-btn" type="button">Buy for $30 (test)</button>
 </section>
@@ -46,6 +49,15 @@
 <label for="finish2">New planned finish</label><input id="finish2" type="date">
 <button id="finish-btn" type="button">Update my finish date</button>
 <p class="mut">Your questions and the 12-month limit stay as they are.</p>
+</details>
+<details id="comp-box"><summary>Add my travel companion</summary>
+<p>One companion can use this pass on the same trip. You share the same questions and rebuilds. They need to sign in to OnCamino once first.</p>
+<label for="comp">Their OnCamino email</label><input id="comp" type="email" autocomplete="off">
+<button id="comp-btn" type="button">Add companion</button>
+</details>
+<details id="refund-box" hidden><summary>Request a refund</summary>
+<p>You can get your $30 back before your trip starts if you've used fewer than 10 questions and rebuilds. Your pass ends at once.</p>
+<button id="refund-btn" type="button" class="secondary">Request my refund</button>
 </details>
 </section>
 <p><a href="https://oncamino.app/">Back to the free OnCamino map</a></p>

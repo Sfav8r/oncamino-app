@@ -12,9 +12,9 @@ const sql = async (name, a) => { const ks = Object.keys(a), v = ks.map((k) => (a
 const W = "whsec_local"; let clock = new Date("2026-12-12T10:00:00Z");
 const ai = { cost: () => 0.002, async classify(t) { return { topic: /lasagna/i.test(t) ? "off_topic" : "camino", kind: /rebuild/i.test(t) ? "rebuild" : "question", usage: { in: 1, out: 1 }, model: "stub" }; },
   async answer(t, c, k) { return { reply: "Stand-in answer for: " + t, plan_request: k === "rebuild" ? { start: "Burgos", date: "2027-05-10", pace: 1 } : null, usage: { in: 1, out: 1 }, model: "stub" }; } };
-const deps = { sql, ai, now: () => clock, buildPlan: (r, sn) => buildPlan(ENGINE, r, sn), sources: async () => "", user: async (r) => (r.token ? { id: r.token } : null),
+const deps = { sql, ai, now: () => clock, buildPlan: (r, sn) => buildPlan(ENGINE, r, sn), sources: async () => "", user: async (r) => (r.token ? { id: r.token } : null), findUser: async (e) => (e === "monica@example.com" ? "22222222-2222-2222-2222-222222222222" : null),
   stripe: { checkout: async (a) => { // test mode: pay at once and send ourselves the signed webhook, as Stripe would
-      const s = { id: "cs_test_" + Date.now(), payment_status: "paid", amount_total: a.amount, currency: a.currency, created: Math.floor(clock / 1000), metadata: { user_id: a.user_id, trip_ref: a.trip_ref, planned_finish: a.planned_finish } };
+      const s = { id: "cs_test_" + Date.now(), payment_status: "paid", amount_total: a.amount, currency: a.currency, created: Math.floor(clock / 1000), metadata: { user_id: a.user_id, trip_ref: a.trip_ref, planned_finish: a.planned_finish, planned_start: a.planned_start } };
       const raw = JSON.stringify({ type: "checkout.session.completed", livemode: false, data: { object: s } });
       await handle("webhook", { raw, signature: await signStripe(raw, W, Math.floor(clock / 1000)) }, deps); return { url: "/?paid=1", id: s.id }; },
     verify: (raw, sig) => verifyStripe(raw, sig, W, clock / 1000) } };

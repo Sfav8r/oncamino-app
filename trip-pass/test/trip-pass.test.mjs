@@ -3,7 +3,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
-import { handle, SOS_REPLY, OFF_TOPIC_REPLY, tripSnapshot } from "../supabase/functions/trip-pass/core.js";
+import { handle, tripSnapshot } from "../supabase/functions/trip-pass/core.js";
+import { t, KEYS, LANGS } from "../supabase/functions/trip-pass/messages.js";
+const SOS_REPLY = t("en", "sos"), OFF_TOPIC_REPLY = t("en", "off_topic");
 import { makeAI } from "../supabase/functions/trip-pass/ai.js";
 import { loadEngine, buildPlan } from "../supabase/functions/trip-pass/engine.js";
 const ENGINE = loadEngine(fs.readFileSync(new URL("../supabase/functions/trip-pass/oncamino-engine.js", import.meta.url), "utf8"));
@@ -11,7 +13,8 @@ import { verifyStripe, signStripe } from "../supabase/functions/trip-pass/sig.js
 
 const MIG = fs.readFileSync(new URL("../supabase/migrations/20261212_trip_pass.sql", import.meta.url), "utf8");
 const WHSEC = "whsec_test_local";
-const U1 = "11111111-1111-1111-1111-111111111111", U2 = "22222222-2222-2222-2222-222222222222";
+const U1 = "11111111-1111-1111-1111-111111111111", U2 = "22222222-2222-2222-2222-222222222222", U3 = "33333333-3333-3333-3333-333333333333";
+const EMAILS = { "monica@example.com": U2, "carol@example.com": U3 };
 
 async function setup() {
   const db = new PGlite();
@@ -32,7 +35,7 @@ async function setup() {
     async classify(text) {
       this.calls++;
       if (this.mode === "classify_down") { throw new Error("down"); }
-      const off = /\b(bitcoin|recipe for lasagna|write my essay|stock|python code|football)\b/i.test(text);
+      const off = /\b(bitcoin|lasagna|write my essay|stock|python code|football)\b/i.test(text);
       const em = /twisted my knee badly and can't stand/i.test(text);
       const kind = /re-?plan (my|the) whole|rebuild|start over/i.test(text) ? "rebuild" : /day \d+|stop in|stage/i.test(text) ? "stage_edit" : "question";
       return { topic: em ? "emergency" : off ? "off_topic" : "camino", kind, usage: { in: 300, out: 10, model: "classify" }, model: "classify" };
@@ -47,13 +50,13 @@ async function setup() {
   };
   const deps = {
     sql, ai, now: () => clock, sources: async () => "", buildPlan: (r, sn) => buildPlan(ENGINE, r, sn),
-    user: async (req) => (req.token ? { id: req.token } : null),
+    user: async (req) => (req.token ? { id: req.token } : null), findUser: async (e) => EMAILS[e] || null,
     stripe: { checkout: async (a) => ({ url: "https://checkout.stripe.test/s", id: "cs_test_" + a.trip_ref }), verify: (raw, sig) => verifyStripe(raw, sig, WHSEC, clock.getTime() / 1000) },
   };
   const call = (action, user, body) => handle(action, { token: user, body }, deps);
   const pay = async (user, trip, finish, opts = {}) => {
     const s = { id: opts.id || "cs_test_" + user.slice(0, 4) + trip, object: "checkout.session", payment_status: opts.status || "paid", amount_total: opts.amount ?? 3000, currency: "usd",
-      livemode: !!opts.live, created: Math.floor(clock.getTime() / 1000), metadata: { user_id: user, trip_ref: trip, planned_finish: finish } };
+      livemode: !!opts.live, created: Math.floor(clock.getTime() / 1000), metadata: { user_id: user, trip_ref: trip, planned_finish: finish, planned_start: opts.start || "2027-04-15" } };
     const raw = JSON.stringify({ type: "checkout.session.completed", livemode: !!opts.live, data: { object: s } });
     const sig = opts.badSig ? "t=1,v1=00" : await signStripe(raw, WHSEC, Math.floor(clock.getTime() / 1000));
     return handle("webhook", { raw, signature: sig }, deps);
@@ -85,7 +88,7 @@ test("changing the finish date moves the expiry, keeps usage, never passes 12 mo
   const st = (await t.call("status", U1, { trip_ref: "trip" })).body;
   assert.equal(st.questions_left, 147, "usage not reset"); assert.equal(new Date(st.hard_max_at).toISOString(), "2027-12-12T10:00:00.000Z");
   // a second purchase for the same trip is refused (no way to reset by buying again)
-  assert.equal((await t.call("checkout", U1, { trip_ref: "trip", planned_finish: "2027-06-10" })).status, 409);
+  assert.equal((await t.call("checkout", U1, { trip_ref: "trip", planned_start: "2027-05-01", planned_finish: "2027-06-10" })).status, 409);
   // another user's trip with the same name is theirs alone
   assert.equal((await t.call("update_finish", U2, { trip_ref: "trip", planned_finish: "2027-06-10" })).status, 402);
 });
@@ -171,7 +174,7 @@ test("off-topic questions are declined and not counted; emergencies go to SOS, e
   const s2 = await t.call("ask", U1, { trip_ref: "trip", text: "I twisted my knee badly and can't stand" });
   assert.equal(s2.body.sos, true, "emergency caught by the topic check too");
   assert.equal((await t.call("status", U1, { trip_ref: "trip" })).body.questions_left, 150);
-  const s3 = await t.call("ask", U2, { trip_ref: "none", text: "Help me, we're lost in fog" });
+  const s3 = await t.call("ask", U3, { trip_ref: "none", text: "Help me, we're lost in fog" });
   assert.equal(s3.body.sos, true, "SOS answer without any pass");
 });
 
@@ -193,12 +196,13 @@ test("payments: only a signed, paid, test-mode $30 session grants a pass, once",
   assert.equal((await t.pay(U1, "a", "2027-05-20", { live: true })).status, 400, "live mode refused in staging");
   assert.equal((await t.pay(U1, "a", "2027-05-20", { status: "unpaid" })).status, 400);
   assert.equal((await t.pay(U1, "a", "2027-05-20", { amount: 999 })).status, 400);
-  assert.equal((await t.call("checkout", U1, { trip_ref: "b", planned_finish: "2026-11-01" })).body.error, "trip_over", "checkout refuses a trip already over");
+  assert.equal((await t.call("checkout", U1, { trip_ref: "b", planned_start: "2026-10-01", planned_finish: "2026-11-01" })).body.error, "trip_over", "checkout refuses a trip already over");
   const late = await t.pay(U1, "b", "2026-11-01"); assert.equal(late.status, 200, "but a payment that arrives anyway still gets its pass"); assert.match(late.body.review, /refund/);
   const ok1 = await t.pay(U1, "a", "2027-05-20"), ok2 = await t.pay(U1, "a", "2027-05-20");
   assert.equal(ok1.status, 200); assert.equal(ok2.body.pass, ok1.body.pass, "duplicate webhook: same pass");
   assert.equal((await t.db.query("select count(*)::int n from trippass.passes where trip_ref = 'a'")).rows[0].n, 1);
-  assert.equal((await t.call("ask", U2, { trip_ref: "a", text: "Packing?" })).status, 402, "a pass belongs to its buyer");
+  const other = await t.call("ask", U2, { trip_ref: "a", text: "Packing?" });
+  assert.equal(other.body.free, true, "someone else's trip: only their own free questions"); assert.equal((await t.call("status", U1, { trip_ref: "a" })).body.questions_left, 150);
   assert.equal((await t.call("ask", null, { trip_ref: "a", text: "Packing?" })).status, 401);
 });
 
@@ -258,9 +262,74 @@ test("AI adapters: a cut-off or incomplete answer is a failed reply; both vendor
 
 test("a pass can't be bought for a trip that ends after its 12 months", async () => {
   const t = await setup();
-  const far = await t.call("checkout", U1, { trip_ref: "far", planned_finish: "2027-12-01" }); // finish + 14 days = 15 Dec > 12 Dec 2027
+  const far = await t.call("checkout", U1, { trip_ref: "far", planned_start: "2027-10-20", planned_finish: "2027-12-01" }); // finish + 14 days = 15 Dec > 12 Dec 2027
   assert.equal(far.status, 400); assert.equal(far.body.error, "trip_too_far"); assert.match(far.body.message, /within 12 months of your finish/);
-  const edge = await t.call("checkout", U1, { trip_ref: "edge", planned_finish: "2027-11-27" }); // finish + 14 = 11 Dec: fits
+  const edge = await t.call("checkout", U1, { trip_ref: "edge", planned_start: "2027-10-20", planned_finish: "2027-11-27" }); // finish + 14 = 11 Dec: fits
   assert.equal(edge.status, 200);
   const odd = await t.pay(U1, "far", "2027-12-01"); assert.equal(odd.status, 200); assert.match(odd.body.review, /after the 12 months/, "paid anyway: flagged, never lost");
+});
+
+test("free taste: 3 questions per account, then the $30 offer; never a rebuild; none after buying", async () => {
+  const t = await setup();
+  let st = (await t.call("status", U2, { trip_ref: "x" })).body; assert.equal(st.has_pass, false); assert.equal(st.free_left, 3);
+  const r1 = await t.call("ask", U2, { trip_ref: "x", text: "Is May a good month?" });
+  assert.equal(r1.body.free, true); assert.equal(r1.body.free_left, 2); assert.match(r1.body.warning, /2 free questions left/);
+  assert.equal((await t.call("ask", U2, { trip_ref: "x", text: "Best lasagna recipe?" })).body.counted, false, "off-topic doesn't use a free question");
+  t.ai.mode = "fail"; assert.equal((await t.call("ask", U2, { trip_ref: "x", text: "Rest days?" })).status, 503); t.ai.mode = "ok";
+  assert.equal((await t.call("ask", U2, { trip_ref: "y", text: "Another trip, same account?" })).body.free_left, 1, "per account, not per trip");
+  const r3 = await t.call("ask", U2, { trip_ref: "x", text: "Packing?" }); assert.equal(r3.body.free_left, 0); assert.match(r3.body.warning, /used your 3 free questions/);
+  const r4 = await t.call("ask", U2, { trip_ref: "x", text: "One more?" });
+  assert.equal(r4.status, 402); assert.equal(r4.body.error, "free_used_up"); assert.match(r4.body.message, /\$30, once/); assert.match(r4.body.message, /SOS stay free/);
+  const rb = await t.call("ask", U3, { trip_ref: "x", text: "Rebuild", rebuild: true, confirm: true }); assert.equal(rb.status, 402, "no free rebuilds");
+  await t.pay(U1, "trip", "2027-05-20");
+  assert.equal((await t.call("status", U1, { trip_ref: "other" })).body.free_left, 0, "a buyer has no free questions on other trips");
+});
+
+test("a companion shares the same pass and allowance; only the buyer manages it", async () => {
+  const t = await setup(); await t.pay(U1, "trip", "2027-05-20");
+  assert.equal((await t.call("companion", U1, { trip_ref: "trip", email: "nobody@example.com" })).status, 404);
+  const add = await t.call("companion", U1, { trip_ref: "trip", email: "Monica@Example.com" });
+  assert.equal(add.status, 200); assert.match(add.body.message, /share the same questions/);
+  const m = (await t.call("status", U2, { trip_ref: "trip" })).body; assert.equal(m.role, "companion"); assert.equal(m.questions_left, 150);
+  const q = await t.call("ask", U2, { trip_ref: "trip", text: "Where to rest in León?" }); assert.equal(q.body.free, false); assert.equal(q.body.questions_left, 149);
+  assert.equal((await t.call("status", U1, { trip_ref: "trip" })).body.questions_left, 149, "same allowance");
+  assert.equal((await t.call("ask", U2, { trip_ref: "trip", text: "Start a week later", rebuild: true, confirm: true })).body.rebuilds_left, 9, "companion can rebuild too");
+  assert.equal((await t.call("update_finish", U2, { trip_ref: "trip", planned_finish: "2027-06-01" })).status, 403);
+  assert.equal((await t.call("refund", U2, { trip_ref: "trip" })).status, 403);
+  assert.equal((await t.call("companion", U2, { trip_ref: "trip", email: "carol@example.com" })).status, 403);
+  assert.equal((await t.call("checkout", U2, { trip_ref: "trip", planned_start: "2027-05-01", planned_finish: "2027-05-20" })).status, 409, "no second pass for the same trip");
+  await t.call("companion", U1, { trip_ref: "trip", email: "carol@example.com" });
+  assert.equal((await t.call("status", U2, { trip_ref: "trip" })).body.has_pass, false, "replaced companion loses access");
+  assert.equal((await t.call("status", U3, { trip_ref: "trip" })).body.questions_left, 149);
+  await t.db.exec(`set role authenticated; set request.jwt.sub = '${U3}';`);
+  assert.equal((await t.db.query("select count(*)::int n from trippass.passes")).rows[0].n, 1, "the companion can read the shared pass"); await t.db.exec("reset role");
+});
+
+test("refund: before the trip starts and with fewer than 10 used; access ends at once", async () => {
+  const t = await setup(); await t.pay(U1, "trip", "2027-05-20", { start: "2027-05-01" });
+  for (let i = 0; i < 9; i++) { await t.call("ask", U1, { trip_ref: "trip", text: "Packing?" }); }
+  assert.equal((await t.call("status", U1, { trip_ref: "trip" })).body.refund_possible, true);
+  const r = await t.call("refund", U1, { trip_ref: "trip" }); assert.equal(r.status, 200); assert.match(r.body.message, /\$30 goes back/);
+  assert.equal((await t.call("ask", U1, { trip_ref: "trip", text: "Packing?" })).status, 402, "access ended, no free questions for a buyer");
+  assert.equal((await t.db.query("select refund_state from trippass.passes")).rows[0].refund_state, "requested");
+  const again = await t.pay(U1, "trip", "2027-05-20", { id: "cs_test_again" }); assert.equal(again.status, 200, "buying again after a refund works");
+  assert.equal((await t.call("status", U1, { trip_ref: "trip" })).body.questions_left, 150);
+  const t2 = await setup(); await t2.pay(U1, "trip", "2027-05-20", { start: "2027-05-01" });
+  for (let i = 0; i < 10; i++) { await t2.call("ask", U1, { trip_ref: "trip", text: "Packing?" }); }
+  const r2 = await t2.call("refund", U1, { trip_ref: "trip" }); assert.equal(r2.status, 400); assert.match(r2.body.message, /fewer than 10/);
+  const t3 = await setup(); await t3.pay(U1, "trip", "2027-05-20", { start: "2027-05-01" });
+  t3.setClock("2027-04-30T22:00:00Z"); // midnight 1 May in Spain
+  const r3 = await t3.call("refund", U1, { trip_ref: "trip" }); assert.equal(r3.status, 400); assert.match(r3.body.message, /before your trip starts/);
+});
+
+test("languages: every message in all 7 languages; replies follow the app language; SOS words in other languages", async () => {
+  for (const k of KEYS) { for (const l of LANGS) { assert.ok(t(l, k) && (l === "en" || t(l, k) !== t("en", k)), k + " " + l); } }
+  const T = await setup(); await T.pay(U1, "trip", "2027-05-20");
+  assert.match((await T.call("ask", U1, { trip_ref: "trip", text: "Best lasagna recipe?", lang: "es" })).body.reply, /Solo puedo ayudarte/);
+  for (const [txt, lg] of [["Estoy perdido en la niebla", "es"], ["Hilfe, ich bin verletzt", "de"], ["도와주세요", "ko"]]) {
+    const r = await T.call("ask", U1, { trip_ref: "trip", text: txt, lang: lg }); assert.equal(r.body.sos, true, txt); assert.equal(r.body.reply, t(lg, "sos"));
+  }
+  let seen = null; const orig = T.ai.answer; T.ai.answer = async (x, ctx, k) => { seen = ctx.lang; return orig.call(T.ai, x, ctx, k); };
+  await T.call("ask", U1, { trip_ref: "trip", text: "¿Dónde descansar en Burgos?", lang: "es" }); assert.equal(seen, "es");
+  const e = await T.call("ask", U2, { trip_ref: "none", text: "x", lang: "fr", rebuild: true }); assert.match(e.body.message, /AI Trip Pass/); assert.match(e.body.message, /restent gratuits/);
 });

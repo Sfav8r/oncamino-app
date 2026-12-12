@@ -13,13 +13,14 @@ const env = Deno.env.toObject();
 const ENGINE = loadEngine(await Deno.readTextFile(new URL("./oncamino-engine.js", import.meta.url)));
 const db = postgres(env.SUPABASE_DB_URL, { prepare: false, max: 3 });
 const ARGS: Record<string, string[]> = {
-  status: ["p_user", "p_trip", "p_at"], update_finish: ["p_user", "p_trip", "p_finish"], reserve: ["p_user", "p_trip", "p_kind", "p_at"],
+  status: ["p_user", "p_trip", "p_at"], update_finish: ["p_user", "p_trip", "p_finish", "p_start"], reserve: ["p_user", "p_trip", "p_kind", "p_at", "p_lang"],
   commit: ["p_event", "p_in", "p_out", "p_cost", "p_model"], release: ["p_event", "p_in", "p_out", "p_cost", "p_model"],
-  log_uncounted: ["p_user", "p_trip", "p_state", "p_tin", "p_tout", "p_cost", "p_model"],
-  grant_pass: ["p_user", "p_trip", "p_finish", "p_payment", "p_amount", "p_currency", "p_at"],
+  log_uncounted: ["p_user", "p_trip", "p_state", "p_tin", "p_tout", "p_cost", "p_model", "p_lang"],
+  grant_pass: ["p_user", "p_trip", "p_finish", "p_payment", "p_amount", "p_currency", "p_at", "p_start"],
+  set_companion: ["p_user", "p_trip", "p_companion"], request_refund: ["p_user", "p_trip", "p_at"],
 };
 async function sql(name: string, a: Record<string, unknown>) {
-  const names = ARGS[name]; const vals = names.map((k) => a[k] instanceof Date ? (a[k] as Date).toISOString() : a[k]);
+  const names = ARGS[name].filter((k) => a[k] !== undefined); const vals = names.map((k) => a[k] instanceof Date ? (a[k] as Date).toISOString() : a[k]);
   const ph = names.map((k, i) => `${k} => $${i + 1}`).join(", ");
   const rows = await db.unsafe(`select to_jsonb(trippass.${name}(${ph})) as r`, vals as never[]);
   return rows[0].r;
@@ -28,6 +29,10 @@ const stripeKey = env.STRIPE_SECRET_KEY || "";
 const deps = {
   sql, now: () => new Date(), ai: makeAI(env),
   buildPlan: (req: unknown, snap: unknown) => buildPlan(ENGINE, req, snap),
+  // a companion must already have an OnCamino account (they sign in once)
+  async findUser(email: string) { const r = await db`select id from auth.users where lower(email) = ${email} limit 1`; return r.length ? r[0].id : null; },
+  // refunds are requested here and paid back by Paul in the Stripe dashboard (no automatic money movement)
+  async notifyRefund(p: { id: string; payment_ref: string }) { console.log("[trip-pass] refund requested", p.id, p.payment_ref); },
   sources: async () => SOURCES.map((s: { t: string; d: string; src: string }) => `- ${s.t} (${s.src}, ${s.d})`).join("\n"),
   async user(req: { token?: string }) {
     if (!req.token) return null;
@@ -35,11 +40,11 @@ const deps = {
     const { data } = await sb.auth.getUser(req.token); return data.user ? { id: data.user.id } : null;
   },
   stripe: {
-    async checkout(a: { amount: number; currency: string; user_id: string; trip_ref: string; planned_finish: string }) {
+    async checkout(a: { amount: number; currency: string; user_id: string; trip_ref: string; planned_finish: string; planned_start: string; lang: string }) {
       if (!stripeKey.startsWith("sk_test_")) throw new Error("staging accepts Stripe test keys only");
       const f = new URLSearchParams({ mode: "payment", "line_items[0][price_data][currency]": a.currency, "line_items[0][price_data][unit_amount]": String(a.amount),
         "line_items[0][price_data][product_data][name]": "OnCamino AI Trip Pass (one trip)", "line_items[0][quantity]": "1",
-        "metadata[user_id]": a.user_id, "metadata[trip_ref]": a.trip_ref, "metadata[planned_finish]": a.planned_finish,
+        "metadata[user_id]": a.user_id, "metadata[trip_ref]": a.trip_ref, "metadata[planned_finish]": a.planned_finish, "metadata[planned_start]": a.planned_start, locale: ({ en: "en", es: "es", de: "de", fr: "fr", it: "it", pt: "pt", ko: "ko" } as Record<string, string>)[a.lang] || "auto",
         success_url: (env.TP_SITE_URL || "") + "/app/?pass=ok", cancel_url: (env.TP_SITE_URL || "") + "/app/?pass=cancel" });
       const r = await fetch("https://api.stripe.com/v1/checkout/sessions", { method: "POST", headers: { Authorization: "Bearer " + stripeKey, "content-type": "application/x-www-form-urlencoded" }, body: f });
       const j = await r.json(); if (!r.ok) throw new Error("stripe " + r.status); return { url: j.url, id: j.id };

@@ -18,6 +18,16 @@ Replaces the earlier 60-day rule. Paul's rules, 12 Dec 2026:
 | Map, manual planner, saved itinerary, offline and SOS stay free | the pass gates only `trip-pass/ask`; nothing in the migration touches `public.*` |
 | Enforced on the server | all writes through `security definer` functions callable only by the service role; the app can read only its own pass (RLS) |
 
+## Decided 12 Dec (Paul: "Yes to all")
+| Decision | Where |
+|---|---|
+| One travel companion shares the pass and its allowance; only the buyer changes dates, adds the companion or asks for a refund | `set_companion`, `find_pass`; `companion` action (by OnCamino account email) |
+| 3 free questions per account before buying (none for rebuilds; none once someone has bought a pass) | `free_usage`, `reserve` free path; `config.free_questions` |
+| Refund: before the trip's start date (Spain time) and fewer than 10 questions + rebuilds used; access ends at once | `request_refund`; Paul pays it back in the Stripe dashboard. Pending refunds: `select id, user_id, payment_ref, refund_requested_at from trippass.passes where refund_state = 'requested';` then set `refund_state = 'refunded'` |
+| Buying: website (Stripe) first; Apple in-app purchase when the app is in the App Store (check Apple's current US rules on linking out to web purchases before launch) | `checkout` (Stripe test mode in staging) |
+| Replies and every message in the user's language (en, es, de, fr, it, pt, ko); emergency words in those languages too | `messages.js`, `GUIDE_RULES` in `ai.js`, `EMERGENCY` / `EMERGENCY_KO` in `core.js` |
+| Checkout asks for the start and finish dates | `checkout` (both required) |
+
 ## From the 60-day prototype (12 Dec)
 Kept: a minimal trip snapshot for the AI (route, mode, stage towns, dates, km, nights; never names, booking references, payment data or live coordinates); the per-route cautions (Napoleon closures, Labruja, Minho crossings, Inglés Compostela); an 18-second timeout and incomplete-answer check; no prompt or answer text stored; the page design and the quick-topic buttons; OpenAI as an optional provider (`TP_PROVIDER=openai`, `OPENAI_API_KEY`, `TRIP_PASS_MODEL`).
 Replaced: 60 days from first use (now: purchase to finish + 14 days, at most 12 months); topic-only requests (now: free questions, with off-topic declined and not counted); bearer codes (now: signed-in user + one saved trip); failed attempts counting (now: never counted); SQLite on a single server (now: Postgres functions in Supabase, row-locked).
