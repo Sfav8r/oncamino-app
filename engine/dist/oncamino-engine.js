@@ -202,6 +202,9 @@ function overLimit(day, inputs, booked) {
 /* A day no stop can split (no place to sleep in between, e.g. Saint-Jean to Roncesvalles by bike): it stays as it
    is, with the plan's usual warning, and never blocks a change elsewhere. */
 function canSplit(route, inputs, y) {
+  /* the Pyrenees day: Saint-Jean -> Roncesvalles is the classic single stage for Moderate and faster walkers (Easy stops at Orisson or Valcarlos) */
+  var kRo = route.kmOf("Roncesvalles");
+  if (inputs.mode === "foot" && inputs.pace >= 1 && kRo !== null && y.from < 0.3 && Math.abs(y.km - kRo) < 0.1) { return false; }
   return route.places.some(function (p) { return p.km > y.from + 0.1 && p.km < y.km - 0.1 && route.canSleep(p, inputs, d(y.date)) && route.dist(y.from, p.km, inputs.mode, inputs.road, d(y.date)) >= 3 && route.dist(p.km, y.km, inputs.mode, inputs.road, d(y.date)) >= 3; });
 }
 function dayBooked(plan, day) { return !!(plan.bookings && plan.bookings[keyOf(day)]); }
@@ -228,7 +231,7 @@ function build(route, inputs) {
       if (best && dk > L.km * 1.3) { break; }
       if (p.km < endKm - 0.05 && !route.canSleep(p, inputs, d(date))) { continue; }
       var day = mkDay(route, inputs, cur, p, date, 1, 0);
-      if (best && overLimit(day, inputs)) { continue; }
+      if (best && overLimit(day, inputs) && canSplit(route, inputs, day)) { continue; }
       var sc = Math.abs(dk - t) + (p.t === "m" ? 0 : 1.5) + (p.km < endKm - 0.05 && route.dist(p.km, endKm, inputs.mode, inputs.road, d(date)) < t * 0.4 ? 12 : 0);
       if (restTowns.indexOf(p.n) >= 0 && dk > t * 0.6) { sc -= 4; }
       /* after a Valcarlos night, walkers finish the climb at Roncesvalles (11.9 km), as the main planner does */
@@ -264,15 +267,16 @@ function spread(route, inputs, fromKm, leaveDate, toPlace, arriveDate, anchors) 
   /* cost of a day from u to v: a day over the limit costs far more than any day within it;
      within it, the closer to the pace the better. (Minimizing only the longest day let every
      other day grow up to it.) */
-  var t = target(inputs), cost = [];
+  var t = target(inputs), cost = [], c0s = 0;
   for (var u0 = 0; u0 < M; u0++) {
     cost.push(new Array(M).fill(INF));
     for (var v0 = u0 + 1; v0 < M; v0++) {
       var dk0 = route.dist(pts[u0].p.km, pts[v0].p.km, inputs.mode, inputs.road, d(leaveDate));
       if (dk0 < 5 && v0 !== M - 1) { continue; }
       var ud = route.updn(pts[u0].p.km, pts[v0].p.km, inputs.mode, d(leaveDate)), dy = { dist: dk0, up: ud[0] }, ef = effort(dy, inputs);
-      var over = overLimit(dy, inputs, v0 === M - 1), L = limits(inputs);
-      var c0 = (ef - t) * (ef - t);
+      var over = overLimit(dy, inputs, v0 === M - 1) && canSplit(route, inputs, { from: pts[u0].p.km, km: pts[v0].p.km, date: leaveDate }), L = limits(inputs);
+      if (v0 !== M - 1 && pts[v0].p.t === "s" && !pts[v0].an) { c0s = 6; } else { c0s = 0; } /* prefer stage towns (Zubiri, Pamplona) to small stops */
+      var c0 = (ef - t) * (ef - t) + c0s;
       if (over) { c0 += 1e6 * (1 + Math.max(0, ef - L.km) + (L.wh !== null ? Math.max(0, wh(dy) - L.wh) / 10 : 0)); }
       cost[u0][v0] = c0;
     }
@@ -575,9 +579,27 @@ function settings(route, plan0, patch, opts) {
 function fixDays(route, plan0) {
   var bad = plan0.days.some(function (y) { return overLimit(y, plan0.inputs, dayBooked(plan0, y)) && canSplit(route, plan0.inputs, y); });
   if (!bad) { return { plan: plan0, ok: true, changed: [], message: null, fixed: 0 }; }
-  var r = settings(route, plan0, {}, { force: true });
-  if (r.ok) { r.fixed = 1; }
-  return r;
+  /* a plan with bookings is re-planned between them (settings); a fresh plan is repaired locally: each day over
+     the limit is split at the stop that halves it best, every other stop stays, and later days move on a date */
+  if (plan0.inputs.mode !== "foot" || Object.keys(plan0.bookings || {}).length) { var r = settings(route, plan0, {}, { force: true }); if (r.ok) { r.fixed = 1; } return r; } /* bikes: unchanged (re-spread) */
+  var plan = clone(plan0), inputs = plan.inputs, out = [], date = plan.days.length ? plan.days[0].date : inputs.date, n = 0;
+  plan.days.forEach(function (y) {
+    var z = mkDay(route, inputs, y.from, placeOf(route, y), date, y.nights, y.rest); if (y.pinned) { z.pinned = 1; }
+    if (overLimit(z, inputs) && canSplit(route, inputs, z)) {
+      var best = null, bs = 1e9;
+      route.places.forEach(function (p) {
+        if (p.km <= z.from + 0.1 || p.km >= z.km - 0.1 || !route.canSleep(p, inputs, d(date))) { return; }
+        var a = mkDay(route, inputs, z.from, p, date, 1, 0), b = mkDay(route, inputs, p.km, placeOf(route, z), addDays(date, 1), z.nights, z.rest);
+        var sc = Math.max(effort(a, inputs), effort(b, inputs)) + (overLimit(a, inputs) || overLimit(b, inputs) ? 1000 : 0) + (p.t === "s" ? 1.5 : 0);
+        if (sc < bs) { bs = sc; best = [a, b]; }
+      });
+      if (best) { out.push(best[0]); if (z.pinned) { best[1].pinned = 1; } out.push(best[1]); date = addDays(date, 1 + z.nights); n++; return; }
+    }
+    out.push(z); date = addDays(date, z.nights);
+  });
+  if (!n) { return { plan: plan0, ok: true, changed: [], message: null, fixed: 0 }; }
+  plan.days = out;
+  var res = done(plan0, plan); res.fixed = 1; return res;
 }
 
 /* ---------- "Keep my booked nights and plan around them" ----------

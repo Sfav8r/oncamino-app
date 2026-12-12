@@ -285,7 +285,7 @@ test("E26: a fresh plan has no day over the limit when a stop in between would f
   PERSONAS.concat([{ mode: "foot", pace: 1, date: "2027-09-20", start: "Ponferrada", end: "Sarria" }]).forEach(function (o) {
     var p = plan(o);
     p.days.forEach(function (y, i) {
-      if (E.overLimit(y, p.inputs, false) && E.stopOptions(route, p, i).length) { bad.push([o.mode, o.pace, i + 1, y.n, y.dist]); }
+      if (E.overLimit(y, p.inputs, false) && E.canSplit(route, p.inputs, y) && E.stopOptions(route, p, i).length) { bad.push([o.mode, o.pace, i + 1, y.n, y.dist]); } /* canSplit: the Pyrenees day for Moderate+ walkers is allowed */
     });
   });
   assert.deepStrictEqual(bad, []);

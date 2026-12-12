@@ -195,6 +195,7 @@ test("walkers: no day over the pace's own number unless no bed fits in between (
     p.days.forEach(function (y, i) {
       var booked = !!p.bookings[E.keyOf(y)];
       if (y.dist <= L + (booked ? 1 : 0) + 0.05) { return; }
+      if (sc.inputs.pace >= 1 && y.from < 0.3 && y.n === "Roncesvalles") { return; } /* exception (Paul's rule since round 22): Saint-Jean -> Roncesvalles is one stage for Moderate and faster */
       var bedBetween = route.places.some(function (q) {
         return q.km > y.from + 0.3 && q.km < y.km - 0.05 && route.canSleep(q, p.inputs, new Date(y.date + "T00:00:00Z"));
       });
