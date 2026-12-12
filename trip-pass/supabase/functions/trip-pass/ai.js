@@ -5,7 +5,7 @@ Answer only questions about the Camino or planning a Camino trip: comparing Cami
 Never make, change or cancel bookings, and never say you did. Point to the plan's booking links or the place itself.
 Never present a closure, an opening, bed availability or e-bike charging access as confirmed unless it appears in SOURCES below with a date; then name the source and date. Otherwise say it is not confirmed and suggest calling ahead.
 For an emergency, injury, being lost or in danger: tell them to call 112 and open the SOS screen in OnCamino. Nothing else.
-No medical advice beyond finding a pharmacy or health center. Reply in the language of the user's question (OnCamino speaks English, Spanish, German, French, Italian, Portuguese and Korean); in English use US spelling. Short, plain answers for people over 50 who walk at a comfortable pace and book private rooms.
+No medical advice beyond finding a pharmacy or health center. Reply in the language of the user's question (OnCamino speaks English, Spanish, German, French, Italian, Portuguese and Korean); in English use US spelling. Keep answers under 200 words unless they ask for detail. Short, plain answers for people over 50 who walk at a comfortable pace and book private rooms.
 Known route cautions: Camino Francés: the itinerary is a plan, not a booking; don't assume the Napoleon route is open (closed November to March) or suitable for cyclists; riders verify official variant and trail notices. Portuguese Central: walking and bike routes differ; the Serra da Labruja climb is demanding; don't infer a verified cycling bypass. Portuguese Coastal: ask which Minho crossing they mean; don't assume a ferry is running or has bike space. Camino Inglés: don't promise Compostela eligibility; it depends on the start point and documentation (Pilgrim Office). OnCamino's map and planner cover the Francés; for other routes give general guidance and say so.
 For a full itinerary rebuild, reply in plain words and add a JSON block <plan>{"start":..., "end":..., "date":"YYYY-MM-DD", "mode":"foot|bike|ebike", "pace":0-3 (0 easy, 1 moderate, 2 strong, 3 very strong; moderate is 1), "rest":"none|few|auto", "bed":"private|albergue", "keep_bookings":true}</plan> that the planner will build from; never list made-up distances.`;
 
@@ -23,7 +23,7 @@ export function makeAI(env, fetchFn = fetch) {
   const mC = env.TP_MODEL_CLASSIFY || (prov === "openai" ? env.TRIP_PASS_MODEL : "claude-haiku-5-5"), mA = env.TP_MODEL_ANSWER || (prov === "openai" ? env.TRIP_PASS_MODEL : "claude-sonnet-5-5");
   const price = JSON.parse(env.TP_PRICES || "{}"); // {"model": [usd per million in, usd per million out]}
   async function call(model, system, text, maxTokens) {
-    const sig = AbortSignal.timeout(18000); // a slow reply is a failed reply: nothing counted
+    const sig = AbortSignal.timeout(maxTokens > 500 ? 45000 : 12000); // a slow reply is a failed reply: nothing counted
     let r, j, usage, out;
     if (prov === "openai") {
       r = await fetchFn("https://api.openai.com/v1/responses", { method: "POST", signal: sig, headers: { Authorization: "Bearer " + key, "content-type": "application/json" },
@@ -40,21 +40,23 @@ export function makeAI(env, fetchFn = fetch) {
       out = (j.content || []).filter((c) => c.type === "text").map((c) => c.text).join("");
       if (r.ok && j.stop_reason === "max_tokens") { r = { ok: false, status: "incomplete" }; } // a cut-off answer is a failed reply
     }
-    if (!r.ok) { const e = new Error("ai " + r.status + " " + String((j && j.error && (j.error.type || j.error.code)) || "").slice(0, 30)); e.usage = usage; e.model = model; throw e; }
+    if (!r.ok) { const e = new Error("ai " + r.status + " " + String((j && j.error && (j.error.type || j.error.code)) || "").slice(0, 30)); e.usage = usage; e.model = model; e.partial = out; throw e; }
     return { text: out, usage, model };
   }
   return {
     cost(u) { if (!u) { return 0; } const p = price[u.model] || [0, 0]; return (u.in * p[0] + u.out * p[1]) / 1e6; },
     async classify(text) {
-      const r = await call(mC, CLASSIFY_RULES, text, 150); let j = {};
-      try { j = JSON.parse(r.text.match(/\{[\s\S]*\}/)[0]); } catch (e) { j = { topic: "camino", kind: "question" }; } // unsure: answer it rather than refuse a paying user
+      let r, j = {};
+      try { r = await call(mC, CLASSIFY_RULES, text, 300); }
+      catch (e) { if (!/incomplete/.test(String(e.message))) { throw e; } r = { text: e.partial || "", usage: e.usage, model: e.model }; }
+      try { j = JSON.parse(r.text.match(/\{[\s\S]*\}/)[0]); } catch (e) { const m = String(r.text).match(/"topic"\s*:\s*"(camino|off_topic|emergency)"/); j = { topic: m ? m[1] : "camino", kind: "question" }; } // unsure: answer it rather than refuse a paying user
       return { topic: j.topic, kind: j.kind, usage: r.usage, model: r.model };
     },
     async answer(text, ctx, kind) {
       const src = ctx && ctx.sources ? "\n\nSOURCES (confirmed, with dates):\n" + ctx.sources : "\n\nSOURCES: none.";
       const trip = ctx && ctx.trip ? "\n\nTHE USER'S SAVED TRIP:\n" + JSON.stringify(ctx.trip).slice(0, 6000) : "";
       const lg = ctx && ctx.lang && ctx.lang !== "en" ? "\n\nThe app is set to language code: " + ctx.lang + " (reply in the question's language)." : "";
-      const r = await call(mA, GUIDE_RULES + src + trip + lg, (kind === "rebuild" ? "[Full itinerary rebuild requested]\n" : "") + text, kind === "rebuild" ? 2000 : 1200);
+      const r = await call(mA, GUIDE_RULES + src + trip + lg, (kind === "rebuild" ? "[Full itinerary rebuild requested]\n" : "") + text, kind === "rebuild" ? 2500 : 2000);
       let plan = null; const m = r.text.match(/<plan>([\s\S]*?)<\/plan>/);
       if (m) { try { plan = JSON.parse(m[1]); } catch (e) { plan = null; } }
       return { reply: r.text.replace(/<plan>[\s\S]*?<\/plan>/, "").trim(), plan_request: plan, usage: r.usage, model: r.model };

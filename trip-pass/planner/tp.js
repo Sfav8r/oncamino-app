@@ -84,6 +84,7 @@
     if (can) {
       h += '<label for="oc-tp-q" style="display:block;font-weight:700;margin-top:8px">Your question</label><textarea id="oc-tp-q" rows="3" maxlength="2000" style="width:100%;font-size:16px;padding:8px;border-radius:8px;border:1px solid #c8c2b8;box-sizing:border-box">' + esc(ask) + "</textarea>";
       h += '<div class="btns" style="flex-wrap:wrap">' + ["Should I add a rest day?", "Where can I charge my e-bike?", "What should I pack for day 1?", "Is luggage transfer worth it?"].map(function (c) { return '<button type="button" class="ch" data-a="tp-chip" data-t="' + esc(c) + '">' + esc(c) + "</button>"; }).join("") + "</div>";
+      if (SR) { h += '<div class="btns"><button type="button" data-a="tp-mic"' + (busy ? " disabled" : "") + ">" + (hearing ? "Listening… tap to stop" : "🎤 Speak your question") + "</button></div>"; }
       h += '<div class="btns"><button type="button" data-a="tp-ask"' + (busy ? " disabled" : "") + ">" + (busy ? "Asking…" : "Ask the Guide") + "</button>";
       if (st.has_pass && st.rebuilds_left > 0) { h += '<button type="button" data-a="tp-rb"' + (busy ? " disabled" : "") + ">Rebuild my whole plan</button>"; }
       h += "</div>";
@@ -117,6 +118,20 @@
     if (el) { el.parentNode.replaceChild(tmp.firstChild, el); } else { anchor.parentNode.insertBefore(tmp.firstChild, anchor.nextSibling); }
     if (had === "oc-tp-q" || had === "oc-tp-c") { var f = document.getElementById(had); if (f) { f.focus(); try { f.setSelectionRange(f.value.length, f.value.length); } catch (e) {} } }
   }
+  /* Speak a question (Safari and Chrome speech recognition); the words go into the box, then "Ask the Guide" sends them */
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition, hearing = null;
+  function listen() {
+    if (hearing) { try { hearing.stop(); } catch (e) {} return; }
+    var ta = document.getElementById("oc-tp-q"), start = ta ? ta.value.trim() : "", r;
+    try { r = new SR(); } catch (e) { msg = "Speaking isn't available in this browser. Use the microphone on your keyboard instead."; paint(); return; }
+    var L = { en: "en-US", es: "es-ES", de: "de-DE", fr: "fr-FR", it: "it-IT", pt: "pt-PT", ko: "ko-KR" }[LANG] || "en-US";
+    r.lang = L; r.interimResults = true; r.continuous = false;
+    r.onresult = function (ev) { var txt = ""; for (var i = 0; i < ev.results.length; i++) { txt += ev.results[i][0].transcript; } var f = document.getElementById("oc-tp-q"); ask = (start ? start + " " : "") + txt; if (f) { f.value = ask; } };
+    r.onerror = function (ev) { msg = ev.error === "not-allowed" ? "Allow the microphone for oncamino.app to speak your question, or use the microphone on your keyboard." : "I didn't catch that. Try again or type your question."; };
+    r.onend = function () { hearing = null; paint(); };
+    hearing = r; msg = ""; paint();
+    try { r.start(); } catch (e) { hearing = null; paint(); }
+  }
   function sendAsk(rebuild, confirm) {
     var ta = document.getElementById("oc-tp-q"), text = (ta ? ta.value : ask).trim();
     if (!text) { msg = "Type your question first."; paint(); return; }
@@ -143,7 +158,8 @@
     var t = ev.target.closest ? ev.target.closest("#oc-tp [data-a]") : null; if (!t) { return; }
     var a = t.getAttribute("data-a"); if (a.indexOf("tp-") !== 0) { return; }
     ev.preventDefault(); ev.stopPropagation();
-    if (a === "tp-chip") { ask = t.getAttribute("data-t"); paint(); var f = document.getElementById("oc-tp-q"); if (f) { f.focus(); } return; }
+    if (a === "tp-chip") { if (busy) { return; } var f = document.getElementById("oc-tp-q"); if (f) { f.value = t.getAttribute("data-t"); } ask = t.getAttribute("data-t"); sendAsk(false); return; }
+    if (a === "tp-mic") { listen(); return; }
     if (a === "tp-ask") { sendAsk(false); return; }
     if (a === "tp-rb") { sendAsk(true, false); return; }
     if (a === "tp-rbyes") { sendAsk(true, true); return; }
