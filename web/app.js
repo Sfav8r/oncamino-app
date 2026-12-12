@@ -4,7 +4,7 @@
 (function () {
   "use strict";
   var E = window.OCEngine, R = E.route, $ = function (s) { return document.querySelector(s); };
-  var LINE = [], BEDS = {}, TOWNS = E.data.towns || [], plan = null, hist = [], sel = 0, map = null, layers = null, view = "plan";
+  var NOTES = null, LINE = [], BEDS = {}, TOWNS = E.data.towns || [], plan = null, hist = [], sel = 0, map = null, layers = null, view = "plan";
   var W = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MO = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   function L(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function S(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode: plan lives only in this tab */ } }
@@ -18,12 +18,24 @@
   function lab(y) { var p = R.placeAt(y.km); return (p && p.lab) || y.lab || y.n; }
 
   /* ---------- plan in and out ---------- */
+  /* One plan for the app and the main map. The main map stamps its saved plan ("ocPlan2") with upd (time of its
+     last save). An app plan remembers the upd it came from or last wrote (src). Whichever copy changed last wins:
+     a change made on the main map is never overwritten by an older copy kept here. */
+  var NOTE = "";
+  function siteQ() { try { var q = JSON.parse(L("ocPlan2") || "null"); return q && q.start && q.date ? q : null; } catch (e) { return null; } }
+  function fromSite(q) { var p2 = E.fromSaved(R, q, roadOn(q.mode)); p2.fromSite = 1; p2.src = q.upd || 0; return p2; }
   function loadPlan() {
-    var a = L("ocApp1");
-    if (a) { try { var p = JSON.parse(a); if (p && p.days && p.days.length) { return p; } } catch (e) { /* fall through */ } }
-    var s = L("ocPlan2");
-    if (s) { try { var q = JSON.parse(s); if (q && q.start && q.date) { var p2 = E.fromSaved(R, q, roadOn(q.mode)); p2.fromSite = 1; return p2; } } catch (e2) { if (window.console) { console.error("[OnCamino app] saved plan", e2); } } }
-    return null;
+    var p = null, q = siteQ();
+    try { p = JSON.parse(L("ocApp1") || "null"); if (!p || !p.days || !p.days.length) { p = null; } } catch (e) { p = null; }
+    if (q) {
+      try {
+        if (!p) { return fromSite(q); }
+        var qu = q.upd || 0;
+        if (!p.appOnly && qu > (p.src || 0)) { NOTE = "Your plan was changed on the OnCamino map, so the newer version opened here."; return fromSite(q); }
+        if (p.appOnly && qu > (p.made || 0)) { S("ocApp1Prev", JSON.stringify(p)); NOTE = "You saved a newer plan on the OnCamino map, so it opened here. The plan you made in the app is kept: tap “Open the plan I made here” to go back to it."; return fromSite(q); }
+      } catch (e2) { if (window.console) { console.error("[OnCamino app] saved plan", e2); } }
+    }
+    return p;
   }
   /* Every change is also written back into the main map's saved plan ("ocPlan2"), into the exact day list it keeps
      (snap.N), so the map and planner on oncamino.app show the same days. Only when that saved plan is the same trip
@@ -33,6 +45,7 @@
     try {
       var s = L("ocPlan2"); if (!s) { return; }
       var q = JSON.parse(s); if (!q || !q.snap || !Array.isArray(q.snap.N) || q.start !== plan.inputs.start || q.date !== plan.inputs.date || q.mode !== plan.inputs.mode) { return; }
+      if ((q.upd || 0) > (plan.src || 0)) { return "newer"; } /* changed on the main map since this copy: don't overwrite it */
       var pre = q.snap.N.filter(function (y) { return y.pre; }), old = {};
       q.snap.N.forEach(function (y) { if (!y.pre) { old[Number(y.km).toFixed(2)] = y; } });
       var local = function (iso) { var p = iso.split("-"); return new Date(+p[0], +p[1] - 1, +p[2]).toISOString(); };
@@ -46,11 +59,14 @@
       }));
       q.snap.N = N;
       var bk = {}; Object.keys(plan.bookings || {}).forEach(function (k) { var v = (q.bk || {})[k]; if (!v) { var nm = k.slice(k.indexOf("|") + 1); Object.keys(q.bk || {}).forEach(function (k0) { if (k0.slice(k0.indexOf("|") + 1) === nm) { v = q.bk[k0]; } }); } bk[k] = v || { n: (plan.bookings[k] || {}).nights || 1 }; });
-      q.bk = bk; q.upd = Date.now();
-      S("ocPlan2", JSON.stringify(q));
+      q.bk = bk; q.upd = Date.now(); plan.src = q.upd;
+      S("ocPlan2", JSON.stringify(q)); S("ocp2Dirty", "1"); /* the main map sends it to the account copy on its next visit */
     } catch (e) { if (window.console) { console.error("[OnCamino app] write back", e); } }
   }
-  function save() { S("ocApp1", JSON.stringify(plan)); if (!plan.appOnly) { writeBack(); } }
+  function save() {
+    if (!plan.appOnly && writeBack() === "newer") { var q = siteQ(); if (q) { plan = fromSite(q); hist = []; NOTE = "Your plan was changed on the OnCamino map in the meantime, so that newer version is shown. Make your change again here."; } }
+    S("ocApp1", JSON.stringify(plan));
+  }
 
   /* ---------- where things are on the map ---------- */
   var CUM = [], ANC = [];
@@ -126,6 +142,9 @@
       h += '<div class="msg">' + esc(PEND.text) + '<div class="btns"><button class="b p" data-a="pendok">' + esc(PEND.btn) + '</button><button class="b" data-a="pendno">Don’t change anything</button></div></div>';
     }
     if (y.why) { h += '<div class="why">' + esc(y.why) + "</div>"; }
+    var nt = (NOTES && NOTES.days[i]) || [], nw = nt.filter(function (x) { return x.k === "warn"; }), ni = nt.filter(function (x) { return x.k !== "warn"; });
+    nw.forEach(function (x) { h += '<p class="nt warn">' + esc(x.t) + "</p>"; });
+    if (ni.length) { h += '<details class="nt"><summary>Tips for this day (' + ni.length + ")</summary>" + ni.map(function (x) { return "<p>" + esc(x.t) + "</p>"; }).join("") + "</details>"; }
     h += '<div class="btns">';
     h += '<button class="b small" data-a="stopSooner" data-i="' + i + '">‹ Stop sooner</button>';
     if (i < plan.days.length - 1) { h += '<button class="b small" data-a="goFurther" data-i="' + i + '">Go further ›</button>'; }
@@ -143,7 +162,11 @@
       var ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
       h += '<div class="msg"><b>Keep OnCamino on your phone.</b> ' + (ios ? "In Safari, tap the Share button (the square with an arrow), then <b>Add to Home Screen</b>." : (A2HS ? '<button class="b small p" data-a="install">Install the app</button>' : "In your browser’s menu, choose <b>Install app</b> or <b>Add to Home screen</b>.")) + " It opens like an app and works without signal. " + '<button class="b small" data-a="a2hsno">Hide</button></div>';
     }
-    if (plan.fromSite) { h += '<div class="msg">This is the plan saved on the OnCamino map. Changes you make here show on the map too.</div>'; }
+    if (NOTE) { h += '<div class="msg">' + esc(NOTE) + (L("ocApp1Prev") && /kept/.test(NOTE) ? ' <button class="b small" data-a="prevplan">Open the plan I made here</button>' : "") + "</div>"; }
+    else if (plan.appOnly) { h += '<div class="msg">This plan is kept in this app only. A plan you make on the OnCamino map opens here, and changes you make to it show on the map too.</div>'; }
+    else if (plan.fromSite || !plan.appOnly) { h += '<div class="msg">This is the plan saved on the OnCamino map. Changes you make here show on the map too.</div>'; }
+    try { NOTES = E.notes(R, plan); } catch (eN) { NOTES = null; if (window.console) { console.error("[OnCamino app] notes", eN); } }
+    if (NOTES) { NOTES.plan.forEach(function (x) { h += '<p class="nt' + (x.k === "warn" ? " warn" : "") + '">' + esc(x.t) + "</p>"; }); }
     plan.days.forEach(function (y, i) { h += dayCard(y, i); });
     h += '<div class="btns"><button class="b" data-a="setup">Start a new plan</button></div><p class="mut">Distances, the map and the bed lists all use the same numbers. Beta: tell us what’s wrong with the feedback button on the main site.</p></div>';
     $("#v-plan").innerHTML = h;
@@ -222,9 +245,11 @@
     clearTimeout(toast.t); toast.t = setTimeout(function () { el.hidden = true; }, 9000);
   }
   function apply(r, lead) {
-    hist.push(plan); plan = r.plan; delete plan.fromSite; PEND = null; save();
+    NOTE = ""; var old = plan; hist.push(old); plan = r.plan; delete plan.fromSite;
+    ["src", "appOnly", "made"].forEach(function (k) { if (old[k] !== undefined) { plan[k] = old[k]; } }); /* keep which copy this is */
+    PEND = null; save();
     plan.days.forEach(function (y) { delete y.why; });
-    toast((lead ? lead + " " : "") + (r.message ? r.message.lines.filter(function (l) { return !/^Days that changed/.test(l); }).join(" ") : ""), true);
+    toast((lead ? lead + " " : "") + (r.message ? r.message.lines.join(" ") : ""), true); /* A5: name the days that changed */
     renderAll();
   }
   function edit(kind, i) {
@@ -251,7 +276,7 @@
     var inp = { start: start, end: /^Santiago/.test(end) ? "" : end, date: $("#f-date").value, mode: F.mode, pace: F.pace, rest: "none", bed: F.bed, road: F.mode !== "foot" && F.road === "1" };
     if (F.mode === "ebike") { inp.batteryWh = +$("#f-bw").value; inp.reservePct = 20; }
     if (F.mode !== "foot") { S("tsllRoadRide", F.road === "1" ? "1" : "0"); }
-    try { var p = E.build(R, inp); p.appOnly = 1; if (inp.end) { var ie = p.days.findIndex(function (y) { return y.km >= ke - 0.05; }); if (ie >= 0) { p.days = p.days.slice(0, ie + 1); } } hist = []; plan = p; save(); sel = 0; renderAll(); window.scrollTo(0, 0); }
+    try { var p = E.build(R, inp); p.appOnly = 1; p.made = Date.now(); NOTE = ""; if (inp.end) { var ie = p.days.findIndex(function (y) { return y.km >= ke - 0.05; }); if (ie >= 0) { p.days = p.days.slice(0, ie + 1); } } hist = []; plan = p; save(); sel = 0; renderAll(); window.scrollTo(0, 0); }
     catch (e) { toast("Couldn't make that plan. Try another start or date."); if (window.console) { console.error(e); } }
   }
   function show(v) {
@@ -265,6 +290,7 @@
     var v = t.getAttribute("data-v"); if (v && t.closest(".tabs")) { show(v); return; }
     var f = t.getAttribute("data-f"); if (f) { F[f] = f === "pace" ? +t.getAttribute("data-v") : t.getAttribute("data-v"); renderSetup(); return; }
     var a = t.getAttribute("data-a"), i = +t.getAttribute("data-i");
+    if (a === "prevplan") { try { var pv = JSON.parse(L("ocApp1Prev") || "null"); if (pv && pv.days) { pv.made = Date.now(); hist.push(plan); plan = pv; NOTE = ""; S("ocApp1", JSON.stringify(plan)); renderAll(); return; } } catch (eP) { /* keep current */ } }
     if (a === "build") { build(); } else if (a === "setup") { renderSetup(); window.scrollTo(0, 0); } else if (a === "cancel") { renderPlan(); }
     else if (a === "undo") { if (hist.length) { plan = hist.pop(); save(); renderAll(); } $("#toast").hidden = true; }
     else if (a === "beds" || a === "pick") { sel = i; show("beds"); }

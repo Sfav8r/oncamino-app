@@ -28,8 +28,9 @@ function keyOf(day) { return day.date + "|" + day.n; }
    A day that ends at a booked night may be a little over: walking +1 km, bicycle +6%. */
 function limits(inputs) {
   if (inputs.mode === "foot") {
-    var l = [18, 22, 28, 32][inputs.pace] || 22;
-    return { km: inputs.pace === 0 ? 21 : Math.min(l * 1.12, l + 3), wh: null };
+    /* decision 11 Dec (E34, E8): a walker's limit is the pace's own number. A day may only go over it when no bed
+       of the plan's kind fits in between (canSplit), or by up to 1 km into a booked night. */
+    return { km: [18, 22, 28, 32][inputs.pace] || 22, wh: null };
   }
   if (inputs.mode === "ebike") {
     var w = inputs.batteryWh || 750, r = inputs.reservePct == null ? 20 : inputs.reservePct;
@@ -54,13 +55,13 @@ function overLimit(day, inputs, booked) {
 /* A day no stop can split (no place to sleep in between, e.g. Saint-Jean to Roncesvalles by bike): it stays as it
    is, with the plan's usual warning, and never blocks a change elsewhere. */
 function canSplit(route, inputs, y) {
-  return route.places.some(function (p) { return p.km > y.from + 0.1 && p.km < y.km - 0.1 && route.canSleep(p, inputs, d(y.date)) && route.dist(y.from, p.km, inputs.mode, inputs.road) >= 3 && route.dist(p.km, y.km, inputs.mode, inputs.road) >= 3; });
+  return route.places.some(function (p) { return p.km > y.from + 0.1 && p.km < y.km - 0.1 && route.canSleep(p, inputs, d(y.date)) && route.dist(y.from, p.km, inputs.mode, inputs.road, d(y.date)) >= 3 && route.dist(p.km, y.km, inputs.mode, inputs.road, d(y.date)) >= 3; });
 }
 function dayBooked(plan, day) { return !!(plan.bookings && plan.bookings[keyOf(day)]); }
 
 /* ---------- making a day ---------- */
 function mkDay(route, inputs, fromKm, place, date, nights, rest) {
-  var dist = route.dist(fromKm, place.km, inputs.mode, inputs.road), ud = route.updn(fromKm, place.km, inputs.mode);
+  var dist = route.dist(fromKm, place.km, inputs.mode, inputs.road, d(date)), ud = route.updn(fromKm, place.km, inputs.mode, d(date));
   return { n: place.n, lab: place.lab, km: place.km, from: fromKm, date: date, nights: nights, rest: rest ? 1 : 0,
     dist: Math.round(dist * 10) / 10, up: Math.round(ud[0] / 10) * 10, dn: Math.round(ud[1] / 10) * 10 };
 }
@@ -76,13 +77,15 @@ function build(route, inputs) {
       var p = route.places[i];
       if (p.km <= cur + 0.1) { continue; }
       if (p.km > endKm + 0.05) { break; }
-      var dk = route.dist(cur, p.km, inputs.mode, inputs.road);
+      var dk = route.dist(cur, p.km, inputs.mode, inputs.road, d(date));
       if (best && dk > L.km * 1.3) { break; }
       if (p.km < endKm - 0.05 && !route.canSleep(p, inputs, d(date))) { continue; }
       var day = mkDay(route, inputs, cur, p, date, 1, 0);
       if (best && overLimit(day, inputs)) { continue; }
-      var sc = Math.abs(dk - t) + (p.t === "m" ? 0 : 1.5) + (p.km < endKm - 0.05 && route.dist(p.km, endKm, inputs.mode, inputs.road) < t * 0.4 ? 12 : 0);
+      var sc = Math.abs(dk - t) + (p.t === "m" ? 0 : 1.5) + (p.km < endKm - 0.05 && route.dist(p.km, endKm, inputs.mode, inputs.road, d(date)) < t * 0.4 ? 12 : 0);
       if (restTowns.indexOf(p.n) >= 0 && dk > t * 0.6) { sc -= 4; }
+      /* after a Valcarlos night, walkers finish the climb at Roncesvalles (11.9 km), as the main planner does */
+      if (inputs.mode === "foot" && route.VC && Math.abs(cur - route.VC.km) < 0.05 && p.n === "Roncesvalles") { sc -= 20; }
       if (sc < bs) { bs = sc; best = p; }
     }
     if (!best) { break; }
@@ -118,9 +121,9 @@ function spread(route, inputs, fromKm, leaveDate, toPlace, arriveDate, anchors) 
   for (var u0 = 0; u0 < M; u0++) {
     cost.push(new Array(M).fill(INF));
     for (var v0 = u0 + 1; v0 < M; v0++) {
-      var dk0 = route.dist(pts[u0].p.km, pts[v0].p.km, inputs.mode, inputs.road);
+      var dk0 = route.dist(pts[u0].p.km, pts[v0].p.km, inputs.mode, inputs.road, d(leaveDate));
       if (dk0 < 5 && v0 !== M - 1) { continue; }
-      var ud = route.updn(pts[u0].p.km, pts[v0].p.km, inputs.mode), dy = { dist: dk0, up: ud[0] }, ef = effort(dy, inputs);
+      var ud = route.updn(pts[u0].p.km, pts[v0].p.km, inputs.mode, d(leaveDate)), dy = { dist: dk0, up: ud[0] }, ef = effort(dy, inputs);
       var over = overLimit(dy, inputs, v0 === M - 1), L = limits(inputs);
       var c0 = (ef - t) * (ef - t);
       if (over) { c0 += 1e6 * (1 + Math.max(0, ef - L.km) + (L.wh !== null ? Math.max(0, wh(dy) - L.wh) / 10 : 0)); }
@@ -204,7 +207,9 @@ function relink(route, plan, i, oldDays) {
     var Bn = mkDay(route, inputs, pk2, placeOf(route, B), bk.date, B.nights, B.rest);
     days = days.concat(mid, [Bn]);
     rest = rest.slice(nb + 1);
-    if (Bn.date === B.date && Bn.nights === B.nights) { days = days.concat(rest); break; }
+    /* the days after the booking stay as they are only if they still start there (a booked town that wasn't a
+       stop before is inserted: the next day then starts from it, and later dates follow on) */
+    if (Bn.date === B.date && Bn.nights === B.nights && (!rest.length || Math.abs(rest[0].from - Bn.km) < 0.05)) { days = days.concat(rest); break; }
     cur = Bn;
   }
   plan.days = days;
@@ -327,7 +332,7 @@ function edit(route, plan0, kind, i, arg, opts) {
   if (!r.ok) { return withOffer(route, plan0, kind, i, arg, opts, refuse(plan0, r.why, r)); }
   var minLast = inputs.mode === "foot" ? 8 : 20, nL = plan.days[plan.days.length - 1], oL = plan0.days[plan0.days.length - 1];
   if (plan.days.length > 1 && nL.dist < minLast && oL.dist >= minLast) { return refuse(plan0, "tiny last day"); }
-  var c = check(plan0, plan, kind === "moveBooking" ? [] : [oldDays[i].km, plan.days[i].km]);
+  var c = check(plan0, plan, kind === "moveBooking" ? [] : [oldDays[i].km, plan.days[i].km], route);
   if (c.length) { return withOffer(route, plan0, kind, i, arg, opts, refuse(plan0, "rule", { problems: c })); }
   if (JSON.stringify(plan.days) === JSON.stringify(plan0.days) && JSON.stringify(plan.bookings) === JSON.stringify(plan0.bookings)) {
     return refuse(plan0, "no change");
@@ -451,7 +456,7 @@ function fitBookings(route, plan0) {
   for (var from = bi - 2; from >= lo - 1 && !p1; from--) {
     if (from < lo && from !== -1) { continue; }
     var tp = clone(plan); r = relink(route, tp, Math.max(from, -1), oldDays);
-    if (r.ok && !check(plan0, tp, []).some(function (x) { return x.rule === "limit" || x.rule === "order" || x.rule === "booking"; })) { p1 = tp; }
+    if (r.ok && !check(plan0, tp, [], route).some(function (x) { return x.rule === "limit" || x.rule === "order" || (x.rule === "booking" && off.indexOf(x.key) <= 0); })) { p1 = tp; }
     if (from === -1) { break; }
   }
   if (!p1) {
@@ -460,7 +465,7 @@ function fitBookings(route, plan0) {
     p1 = clone(plan); r = relink(route, p1, lo, od2);
     if (!r.ok) { return refuse(plan0, "booking", { booking: name, date: date }); }
   }
-  var c = check(plan0, p1, []).filter(function (x) { return x.rule !== "rest"; });
+  var c = check(plan0, p1, [], route).filter(function (x) { return x.rule !== "rest" && !(x.rule === "booking" && off.indexOf(x.key) > 0); }); /* the other unplaced bookings are fitted next */
   if (c.length) { return refuse(plan0, "rule", { problems: c }); }
   var res = done(plan0, p1);
   if (off.length > 1) { var more = fitBookings(route, p1); if (more.ok) { return done(plan0, more.plan); } }
@@ -473,13 +478,14 @@ function fitBookings(route, plan0) {
    2. a booked night is not in the plan on its date;
    3. a rest night of the old plan disappeared (unless the edit was on that stop);
    4. days are not in order (dates and km increase, each day starts where the last ended). */
-function check(before, after, exemptKm) {
+function check(before, after, exemptKm, route) {
   var probs = [], inputs = after.inputs, oldPk = {}, oldTo = {};
   before.days.forEach(function (y) { oldPk[pk(y)] = y; if (!oldTo[y.n] || oldTo[y.n] < y.dist) { oldTo[y.n] = y.dist; } });
   var sameLimits = JSON.stringify(limits(before.inputs || inputs)) === JSON.stringify(limits(inputs));
   after.days.forEach(function (y, k) {
     if (sameLimits && oldPk[pk(y)]) { return; }
-    if (overLimit(y, inputs, dayBooked(after, y)) && !(sameLimits && oldTo[y.n] !== undefined && y.dist <= oldTo[y.n] + 0.5)) {
+    if (overLimit(y, inputs, dayBooked(after, y)) && !(sameLimits && oldTo[y.n] !== undefined && y.dist <= oldTo[y.n] + 0.5) &&
+        !(route && !canSplit(route, inputs, y))) { /* decision 11 Dec: a day with no bed of the plan's kind in between is allowed */
       probs.push({ rule: "limit", day: k + 1, n: y.n, dist: y.dist, wh: Math.round(wh(y)) });
     }
   });

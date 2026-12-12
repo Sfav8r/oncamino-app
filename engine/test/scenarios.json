@@ -1,0 +1,270 @@
+{
+  "about": "The testing team's fixed scenarios (from the doc's handover section and SCENARIOS.md). Full rounds score exactly these, so before/after scores compare. Bookings are exact nights: the plan must have that stop on that date.",
+  "personas": [
+    {
+      "id": "M1",
+      "name": "Margaret",
+      "inputs": {
+        "start": "Saint-Jean-Pied-de-Port",
+        "date": "2027-05-01",
+        "mode": "foot",
+        "pace": 0,
+        "rest": "none",
+        "bed": "private"
+      },
+      "bookings": [
+        {
+          "n": "Orisson",
+          "date": "2027-05-01"
+        },
+        {
+          "n": "Lintzoain",
+          "date": "2027-05-03"
+        }
+      ],
+      "watch": [
+        "Astorga → Rabanal (E18)",
+        "Day 2 rest night before Lintzoain (E19)",
+        "Stop sooner within pace (E20)"
+      ]
+    },
+    {
+      "id": "M2",
+      "name": "Dan",
+      "inputs": {
+        "start": "Saint-Jean-Pied-de-Port",
+        "date": "2027-09-01",
+        "mode": "foot",
+        "pace": 1,
+        "rest": "few",
+        "bed": "private"
+      },
+      "bookings": [
+        {
+          "n": "Hornillos del Camino",
+          "date": "2027-09-18"
+        },
+        {
+          "n": "Sarria",
+          "date": "2027-10-09"
+        }
+      ],
+      "watch": [
+        "Stop sooner on Burgos/León rest days (E7)",
+        "rest nights after Sarria and before Hornillos (E8, E12)",
+        "Keep my booked nights with a booking a day off (E9)"
+      ]
+    },
+    {
+      "id": "M3",
+      "name": "Rafael",
+      "inputs": {
+        "start": "Saint-Jean-Pied-de-Port",
+        "date": "2027-06-06",
+        "mode": "bike",
+        "pace": 2,
+        "rest": "none",
+        "bed": "private",
+        "road": true
+      },
+      "bookings": [
+        {
+          "n": "Castrojeriz",
+          "date": "2027-06-10"
+        }
+      ],
+      "watch": [
+        "Go further into booked Castrojeriz (E13)",
+        "Keep my booked nights after a rest night (E14)",
+        "+ night preview equals result (E15)"
+      ],
+      "liveBooking": {
+        "n": "Castrojeriz",
+        "date": "2027-06-09",
+        "note": "night 4, as tested on the live site; the engine's Strong limit (100 km of effort, climbing counted) can't reach it, so the engine scenario uses night 5"
+      }
+    },
+    {
+      "id": "M4",
+      "name": "Linda",
+      "inputs": {
+        "start": "Saint-Jean-Pied-de-Port",
+        "date": "2027-10-01",
+        "mode": "ebike",
+        "pace": 0,
+        "rest": "none",
+        "bed": "private",
+        "road": true,
+        "batteryWh": 500
+      },
+      "bookings": [
+        {
+          "n": "Rabanal del Camino",
+          "date": null,
+          "note": "the night the plan reaches Rabanal"
+        }
+      ],
+      "settingsChange": {
+        "batteryWh": 400
+      },
+      "watch": [
+        "battery 500 → 400 with Rabanal booked (E1)",
+        "rest night on Day 12/16/18 (E3, E5)",
+        "saved road plan keeps road km (E4)"
+      ]
+    }
+  ],
+  "stretches": [
+    {
+      "id": "A-walk",
+      "inputs": {
+        "start": "Saint-Jean-Pied-de-Port",
+        "end": "Pamplona",
+        "date": "2027-09-10",
+        "mode": "foot",
+        "pace": 0,
+        "rest": "none",
+        "bed": "private"
+      }
+    },
+    {
+      "id": "A-ebike",
+      "inputs": {
+        "start": "Saint-Jean-Pied-de-Port",
+        "end": "Pamplona",
+        "date": "2027-04-15",
+        "mode": "ebike",
+        "pace": 0,
+        "rest": "none",
+        "bed": "private",
+        "batteryWh": 500
+      }
+    },
+    {
+      "id": "B-walk",
+      "inputs": {
+        "start": "Pamplona",
+        "end": "Burgos",
+        "date": "2027-07-05",
+        "mode": "foot",
+        "pace": 0,
+        "rest": "none",
+        "bed": "private"
+      }
+    },
+    {
+      "id": "B-bike",
+      "inputs": {
+        "start": "Pamplona",
+        "end": "Burgos",
+        "date": "2027-06-12",
+        "mode": "bike",
+        "pace": 1,
+        "rest": "none",
+        "bed": "private",
+        "road": true
+      }
+    },
+    {
+      "id": "C-walk",
+      "inputs": {
+        "start": "Burgos",
+        "end": "León",
+        "date": "2027-08-09",
+        "mode": "foot",
+        "pace": 0,
+        "rest": "none",
+        "bed": "private"
+      }
+    },
+    {
+      "id": "C-ebike",
+      "inputs": {
+        "start": "Burgos",
+        "end": "León",
+        "date": "2027-05-17",
+        "mode": "ebike",
+        "pace": 0,
+        "rest": "none",
+        "bed": "private",
+        "batteryWh": 500
+      }
+    },
+    {
+      "id": "D-walk",
+      "inputs": {
+        "start": "León",
+        "end": "Ponferrada",
+        "date": "2027-10-04",
+        "mode": "foot",
+        "pace": 0,
+        "rest": "none",
+        "bed": "private"
+      }
+    },
+    {
+      "id": "D-bike",
+      "inputs": {
+        "start": "León",
+        "end": "Ponferrada",
+        "date": "2027-09-13",
+        "mode": "bike",
+        "pace": 1,
+        "rest": "none",
+        "bed": "private",
+        "road": true
+      }
+    },
+    {
+      "id": "E-walk",
+      "inputs": {
+        "start": "Ponferrada",
+        "end": "Sarria",
+        "date": "2027-09-20",
+        "mode": "foot",
+        "pace": 1,
+        "rest": "none",
+        "bed": "private"
+      }
+    },
+    {
+      "id": "E-ebike",
+      "inputs": {
+        "start": "Ponferrada",
+        "end": "Sarria",
+        "date": "2027-09-07",
+        "mode": "ebike",
+        "pace": 0,
+        "rest": "none",
+        "bed": "private",
+        "batteryWh": 500
+      }
+    },
+    {
+      "id": "F-walk",
+      "inputs": {
+        "start": "Sarria",
+        "end": "Santiago de Compostela",
+        "date": "2027-10-11",
+        "mode": "foot",
+        "pace": 0,
+        "rest": "none",
+        "bed": "private",
+        "people": 2
+      }
+    },
+    {
+      "id": "F-bike",
+      "inputs": {
+        "start": "Sarria",
+        "end": "Santiago de Compostela",
+        "date": "2027-08-16",
+        "mode": "bike",
+        "pace": 1,
+        "rest": "none",
+        "bed": "private",
+        "road": true
+      }
+    }
+  ]
+}

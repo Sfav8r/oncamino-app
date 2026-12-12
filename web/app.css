@@ -43,3 +43,9 @@ button.b.small{min-height:38px;font-size:14px;padding:6px 11px}
 .daypick{display:flex;gap:6px;overflow-x:auto;padding:4px 0 8px}.daypick button{flex:0 0 auto;min-height:38px;border:1px solid #c9c3b6;background:#fff;border-radius:19px;padding:4px 12px;font-size:14px}
 .daypick button.on{background:var(--ink);color:#fff}
 @media (min-width:900px){.wrap{padding:20px}}
+/* trip notes (same rules as the main planner) */
+.nt{margin:8px 0;padding:10px 12px;border-radius:10px;background:#f4f1ea;border-left:4px solid #c5a46d;font-size:15px;line-height:1.45;color:#14283f}
+.nt.warn{background:#fff4e5;border-left-color:#b85c00}
+details.nt{padding:0}
+details.nt summary{cursor:pointer;padding:10px 12px;min-height:44px;box-sizing:border-box;font-weight:600;list-style-position:inside}
+details.nt p{margin:0;padding:0 12px 10px}

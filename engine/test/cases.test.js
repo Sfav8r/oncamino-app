@@ -166,7 +166,8 @@ test("E8/E16: one limit — every refusal 'over limit' is really over it, and no
 });
 
 test("E9/E14: 'Keep my booked nights' re-plans only next to the moved booking, with no phantom long days", function () {
-  var p = plan(DAN), h = bookNamed(p, /^Hornillos/), s = bookNamed(p, /^Sarria$/);
+  var p = plan(DAN), h = bookNamed(p, /^Hornillos/), kS = route.kmOf("Sarria"), s = p.days.findIndex(function (y) { return y.km >= kS - 0.05; });
+  book(p, s); /* Sarria, or the stop just past it when the plan doesn't stop there (pace-number limits, 11 Dec) */
   assert.ok(h > 0 && s > h);
   [1, -1].forEach(function (shift) {
     var q = JSON.parse(JSON.stringify(p)), y = q.days[s], k = E.keyOf(y);
@@ -206,8 +207,9 @@ test("E13: a day ending at a booked night may be a little over (bike +6%, walkin
   var bike = { mode: "bike", pace: 2 }, foot = { mode: "foot", pace: 1 }, eb = { mode: "ebike", pace: 0, batteryWh: 500 };
   assert.strictEqual(E.overLimit({ dist: 100.5, up: 0 }, bike, true), false);
   assert.strictEqual(E.overLimit({ dist: 100.5, up: 0 }, bike, false), true);
-  assert.strictEqual(E.overLimit({ dist: 25.2, up: 0 }, foot, true), false);
-  assert.strictEqual(E.overLimit({ dist: 25.2, up: 0 }, foot, false), true);
+  assert.strictEqual(E.overLimit({ dist: 22.9, up: 0 }, foot, true), false, "Moderate 22 km + 1 km into a booking (decision 11 Dec)");
+  assert.strictEqual(E.overLimit({ dist: 22.9, up: 0 }, foot, false), true);
+  assert.strictEqual(E.overLimit({ dist: 23.2, up: 0 }, foot, true), true);
   assert.strictEqual(E.overLimit({ dist: 70, up: 0 }, eb, true), true, "420 Wh is over 400 Wh, booked or not");
 });
 

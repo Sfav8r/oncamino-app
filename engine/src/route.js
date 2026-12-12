@@ -52,11 +52,21 @@ Route.prototype.placeAt = function (km) {
 
 /* Napoleon route closed: November to March (the map's own rule). */
 Route.prototype.winter = function (date) { var m = date.getUTCMonth() + 1; return m >= 11 || m <= 3; };
+/* Does this trip cross the Pyrenees by the Valcarlos road? Bikes always; walkers from November to March
+   (the Napoleon route is closed). date is a Date (the day's own date) or absent. */
+Route.prototype.viaVc = function (mode, date) { return (mode && mode !== "foot") || (mode === "foot" && !!date && this.winter(date)); };
 
 /* Distance in km for one day from place-km a to place-km b.
    Bikes: the bike line; with road riding on (road = true), the paved-road line the map shows. */
-Route.prototype.dist = function (a, b, mode, road) {
+Route.prototype.dist = function (a, b, mode, road, date) {
   if (mode === "foot") {
+    /* winter: walkers take the Valcarlos road (Saint-Jean -> Valcarlos 11.7 km -> Roncesvalles 11.9 km) */
+    var kRw = this.kmOf("Roncesvalles"), Vw = this.data.V;
+    if (Vw && kRw !== null && this.viaVc(mode, date) && a < kRw - 0.05) {
+      var toV = this.VC && Math.abs(b - this.VC.km) < 0.05, fromV = this.VC && Math.abs(a - this.VC.km) < 0.05;
+      if (toV) { return Vw.vk; }
+      if (b >= kRw - 0.05) { return Math.round((Vw.km - (fromV ? Vw.vk : 0) + (b - kRw)) * 10) / 10; }
+    }
     var kS = this.kmOf("Samos"), kR = this.kmOf("Sarria");
     /* Samos is on the Samos variant: Samos to Sarria is 15.0 km by the recommended way, not 7.7 km along the main line */
     if (kS !== null && kR !== null && Math.abs(a - kS) < 0.15 && b >= kR - 0.05) { return b - a + 7.3; }
@@ -78,11 +88,11 @@ Route.prototype.dist = function (a, b, mode, road) {
 };
 
 /* Climb and descent in meters between two places (from the map's elevation profile). */
-Route.prototype.updn = function (a, b, mode) {
+Route.prototype.updn = function (a, b, mode, date) {
   var A = this.updnAt[a.toFixed(2)] || [0, 0], B = this.updnAt[b.toFixed(2)] || [0, 0];
   var kRo = this.kmOf("Roncesvalles"), V = this.data.V;
   /* bikes: Saint-Jean to Roncesvalles is the Valcarlos road's climb, not the Napoleon path's */
-  if (mode && mode !== "foot" && V && kRo !== null && a < 0.3 && (b >= kRo - 0.05 || (this.VC && Math.abs(b - this.VC.km) < 0.05))) {
+  if (this.viaVc(mode, date) && V && kRo !== null && a < 0.3 && (b >= kRo - 0.05 || (this.VC && Math.abs(b - this.VC.km) < 0.05))) {
     var R = this.updnAt[kRo.toFixed(2)] || [0, 0], f = this.data.vroad ? V.vk / this.data.vroad.km : V.vk / V.km;
     var fromVc = this.VC && Math.abs(a - this.VC.km) < 0.05, toVc = this.VC && Math.abs(b - this.VC.km) < 0.05;
     var road = toVc ? this.vcProfile(0, f) : fromVc ? this.vcProfile(f, 1) : [V.up, V.dn];
@@ -118,8 +128,9 @@ Route.prototype.canSleep = function (place, plan, date) {
   if (this.closedOn(place, date)) { return false; }
   /* bikes cross the Pyrenees by the Valcarlos road: stops on the Napoleon path (Zihe, Huntto, Orisson…) aren't on their way */
   var kRo = this.kmOf("Roncesvalles");
-  if (place.vc) { return !!(plan.mode && plan.mode !== "foot"); } /* Valcarlos: bikes only (walkers' winter Valcarlos route stays with the old planner for now) */
-  if (plan.mode && plan.mode !== "foot" && kRo !== null && place.km > 0.05 && place.km < kRo - 0.05) { return false; }
+  var vcWay = this.viaVc(plan.mode, date);
+  if (place.vc) { return vcWay; } /* Valcarlos: bikes all year, walkers from November to March */
+  if (vcWay && kRo !== null && place.km > 0.05 && place.km < kRo - 0.05) { return false; }
   var pn = this.privateRooms(place.n);
   if (pn !== null && pn < 0) { return false; }
   if (plan.bed !== "albergue") {

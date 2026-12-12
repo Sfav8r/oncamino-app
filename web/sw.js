@@ -1,5 +1,5 @@
 /* OnCamino app offline: the app, its data and the map tiles you have already seen keep working without a signal. */
-var V = "oncamino-app-2", A = "/wp-content/plugins/oncamino-map/parts/oncamino-app/";
+var V = "oncamino-app-3", A = "/wp-content/plugins/oncamino-map/parts/oncamino-app/";
 var CORE = ["/app/", "/app/data/route-line.json", "/app/data/beds.json", "/app/manifest.webmanifest", A + "app.css", A + "app.js", A + "oncamino-engine.js", A + "vendor/leaflet.js", A + "vendor/leaflet.css", A + "icon-192.png"];
 self.addEventListener("install", function (e) { e.waitUntil(caches.open(V).then(function (c) { return c.addAll(CORE); }).then(function () { return self.skipWaiting(); })); });
 self.addEventListener("activate", function (e) { e.waitUntil(caches.keys().then(function (ks) { return Promise.all(ks.filter(function (k) { return k !== V && k !== "oncamino-tiles"; }).map(function (k) { return caches.delete(k); })); }).then(function () { return self.clients.claim(); })); });
