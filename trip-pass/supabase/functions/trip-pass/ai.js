@@ -9,7 +9,7 @@ No medical advice beyond finding a pharmacy or health center. Reply in the langu
 Known route cautions: Camino Francés: the itinerary is a plan, not a booking; don't assume the Napoleon route is open (closed November to March) or suitable for cyclists; riders verify official variant and trail notices. Portuguese Central: walking and bike routes differ; the Serra da Labruja climb is demanding; don't infer a verified cycling bypass. Portuguese Coastal: ask which Minho crossing they mean; don't assume a ferry is running or has bike space. Camino Inglés: don't promise Compostela eligibility; it depends on the start point and documentation (Pilgrim Office). OnCamino's map and planner cover the Francés; for other routes give general guidance and say so.
 For a full itinerary rebuild, reply in plain words and add a JSON block <plan>{"start":..., "end":..., "date":"YYYY-MM-DD", "mode":"foot|bike|ebike", "pace":0-3, "rest":"none|few|auto", "bed":"private|albergue", "keep_bookings":true}</plan> that the planner will build from; never list made-up distances.`;
 
-export const CLASSIFY_RULES = `Classify the user's message for the OnCamino Camino Francés trip planner. Reply with JSON only:
+export const CLASSIFY_RULES = `Classify the user's message for the OnCamino Camino Francés trip planner. Reply with one line of JSON only, no code fence, no other words:
 {"topic":"camino"|"off_topic"|"emergency","kind":"question"|"rebuild"|"stage_edit"}
 camino: anything about the Camino de Santiago or planning a Camino trip (routes, stages, rest days, lodging, packing, luggage transfer, e-bike charging, rerouting, weather, safety, costs, food on the way, getting to the start or home from Santiago).
 emergency: someone is hurt, ill, lost, threatened or in danger now.
@@ -40,13 +40,13 @@ export function makeAI(env, fetchFn = fetch) {
       out = (j.content || []).filter((c) => c.type === "text").map((c) => c.text).join("");
       if (r.ok && j.stop_reason === "max_tokens") { r = { ok: false, status: "incomplete" }; } // a cut-off answer is a failed reply
     }
-    if (!r.ok) { const e = new Error("ai " + r.status); e.usage = usage; e.model = model; throw e; }
+    if (!r.ok) { const e = new Error("ai " + r.status + " " + String((j && j.error && (j.error.type || j.error.code)) || "").slice(0, 30)); e.usage = usage; e.model = model; throw e; }
     return { text: out, usage, model };
   }
   return {
     cost(u) { if (!u) { return 0; } const p = price[u.model] || [0, 0]; return (u.in * p[0] + u.out * p[1]) / 1e6; },
     async classify(text) {
-      const r = await call(mC, CLASSIFY_RULES, text, 40); let j = {};
+      const r = await call(mC, CLASSIFY_RULES, text, 150); let j = {};
       try { j = JSON.parse(r.text.match(/\{[\s\S]*\}/)[0]); } catch (e) { j = { topic: "camino", kind: "question" }; } // unsure: answer it rather than refuse a paying user
       return { topic: j.topic, kind: j.kind, usage: r.usage, model: r.model };
     },
@@ -54,7 +54,7 @@ export function makeAI(env, fetchFn = fetch) {
       const src = ctx && ctx.sources ? "\n\nSOURCES (confirmed, with dates):\n" + ctx.sources : "\n\nSOURCES: none.";
       const trip = ctx && ctx.trip ? "\n\nTHE USER'S SAVED TRIP:\n" + JSON.stringify(ctx.trip).slice(0, 6000) : "";
       const lg = ctx && ctx.lang && ctx.lang !== "en" ? "\n\nThe app is set to language code: " + ctx.lang + " (reply in the question's language)." : "";
-      const r = await call(mA, GUIDE_RULES + src + trip + lg, (kind === "rebuild" ? "[Full itinerary rebuild requested]\n" : "") + text, kind === "rebuild" ? 1200 : 700);
+      const r = await call(mA, GUIDE_RULES + src + trip + lg, (kind === "rebuild" ? "[Full itinerary rebuild requested]\n" : "") + text, kind === "rebuild" ? 2000 : 1200);
       let plan = null; const m = r.text.match(/<plan>([\s\S]*?)<\/plan>/);
       if (m) { try { plan = JSON.parse(m[1]); } catch (e) { plan = null; } }
       return { reply: r.text.replace(/<plan>[\s\S]*?<\/plan>/, "").trim(), plan_request: plan, usage: r.usage, model: r.model };

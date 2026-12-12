@@ -128,7 +128,7 @@ export async function handle(action, req, deps) {
     // 3. Topic check (cheap model). Off-topic is declined and not counted; an emergency the rule missed goes to SOS.
     var snap = tripSnapshot(b.trip), cl;
     try { cl = await deps.ai.classify(text, { trip: snap }); }
-    catch (e) { return { status: 503, body: { error: "ai_failed", message: t(lang, "ai_failed"), counted: false } }; }
+    catch (e) { console.error("[trip-pass] classify failed", String((e && e.message) || e)); return { status: 503, body: { error: "ai_failed", message: t(lang, "ai_failed"), counted: false, detail: String((e && e.message) || "").slice(0, 40) } }; }
     var cc = deps.ai.cost(cl.usage);
     if (cl.topic === "emergency") { await deps.sql("log_uncounted", { p_user: u.id, p_trip: trip, p_state: "sos", p_tin: cl.usage.in, p_tout: cl.usage.out, p_cost: cc, p_model: cl.model, p_lang: lang }); return ok({ reply: t(lang, "sos"), sos: true, counted: false }); }
     if (cl.topic !== "camino") { await deps.sql("log_uncounted", { p_user: u.id, p_trip: trip, p_state: "declined", p_tin: cl.usage.in, p_tout: cl.usage.out, p_cost: cc, p_model: cl.model, p_lang: lang }); return ok({ reply: t(lang, "off_topic"), declined: true, counted: false }); }
@@ -146,7 +146,7 @@ export async function handle(action, req, deps) {
         an.plan = built;
       }
     } catch (e) {
-      var u2 = (e && e.usage) || { in: 0, out: 0 };
+      var u2 = (e && e.usage) || { in: 0, out: 0 }; console.error("[trip-pass] answer failed", String((e && e.message) || e));
       await deps.sql("release", { p_event: ev, p_in: u2.in, p_out: u2.out, p_cost: deps.ai.cost(u2) + cc, p_model: (e && e.model) || "" });
       return { status: 503, body: { error: kind === "rebuild" ? "rebuild_failed" : "ai_failed", message: t(lang, kind === "rebuild" ? "rebuild_failed" : "ai_failed"), counted: false } };
     }
