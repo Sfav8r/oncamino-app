@@ -64,6 +64,7 @@
     } catch (e) { if (window.console) { console.error("[OnCamino app] write back", e); } }
   }
   function save() {
+    try { S("ocApp1Hist", JSON.stringify(hist.slice(-5))); } catch (eH) { /* full storage: Undo only for this visit */ }
     if (!plan.appOnly && writeBack() === "newer") { var q = siteQ(); if (q) { plan = fromSite(q); hist = []; NOTE = "Your plan was changed on the OnCamino map in the meantime, so that newer version is shown. Make your change again here."; } }
     S("ocApp1", JSON.stringify(plan));
   }
@@ -150,7 +151,9 @@
     if (i < plan.days.length - 1) { h += '<button class="b small" data-a="goFurther" data-i="' + i + '">Go further ›</button>'; }
     h += y.rest ? '<button class="b small" data-a="nightMinus" data-i="' + i + '">Remove rest day</button>' : '<button class="b small" data-a="restDay" data-i="' + i + '">+ Rest day here</button>';
     if (y.nights > 1 && !y.rest) { h += '<button class="b small" data-a="nightMinus" data-i="' + i + '">− One night</button>'; }
-    h += '<button class="b small" data-a="beds" data-i="' + i + '">🛏️ Beds</button></div></article>';
+    h += '<button class="b small" data-a="beds" data-i="' + i + '">🛏️ Beds</button>';
+    if (i < plan.days.length - 1 || y.nights > 0) { h += bk ? '<button class="b small" data-a="unbook" data-i="' + i + '">Not booked after all</button>' : '<button class="b small" data-a="book" data-i="' + i + '">✓ I’ve booked this</button>'; }
+    h += '</div></article>';
     return h;
   }
   function renderPlan() {
@@ -173,7 +176,7 @@
   }
 
   /* ---------- rendering: setup ---------- */
-  var F = { mode: "foot", pace: 1, bed: "private" };
+  var F = { mode: "foot", pace: 1, bed: "private", rest: "none" };
   function renderSetup() {
     $("#sum").textContent = "";
     var opts = TOWNS.map(function (t) { var n = t[0].split(" / ")[0]; return '<option value="' + esc(n) + '">' + esc(n) + "</option>"; }).join("");
@@ -186,6 +189,7 @@
     h += "<label>How will you travel?</label>" + seg("mode", [["foot", "🚶 Walking"], ["bike", "🚲 Bicycle"], ["ebike", "⚡ E-bike"]]);
     h += "<label>Pace</label>" + seg("pace", [[0, "Easy"], [1, "Moderate"], [2, "Strong"]]);
     h += "<label>Where will you sleep?</label>" + seg("bed", [["private", "Private rooms"], ["albergue", "Albergues"]]);
+    h += "<label>Rest days</label>" + seg("rest", [["none", "None"], ["few", "Burgos and León"], ["auto", "About one a week"]]);
     if (F.mode !== "foot") { h += "<label>Where will you ride?</label>" + seg("road", [["0", "Camino path"], ["1", "Paved roads"]]); }
     if (F.mode === "ebike") { h += '<label for="f-bw">Battery (Wh)</label><select id="f-bw"><option>400</option><option selected>500</option><option>625</option><option>750</option></select>'; }
     h += '<div class="btns"><button class="b p" data-a="build">Make my plan</button>' + (plan ? '<button class="b" data-a="cancel">Back to my plan</button>' : "") + "</div></div>";
@@ -226,7 +230,7 @@
     plan.days.forEach(function (y, i) {
       var p = ptAt(y.km); if (!p) { return; } pts.push(p);
       var ic = window.L.divIcon({ className: "", html: '<div class="pin' + (y.rest ? " rest" : "") + (booked(y) ? " bk" : "") + '">' + (i + 1) + "</div>", iconSize: [28, 28], iconAnchor: [14, 14] });
-      window.L.marker(p, { icon: ic, title: "Day " + (i + 1) + ": " + lab(y) }).on("click", function () { sel = i; mapCard(); }).addTo(layers);
+      window.L.marker(y.n === "Valcarlos" ? [43.0917, -1.3036] : p, { icon: ic, title: "Day " + (i + 1) + ": " + lab(y) }).on("click", function () { sel = i; mapCard(); }).addTo(layers);
     });
     setTimeout(function () { map.invalidateSize(); if (pts.length) { map.fitBounds(pts, { padding: [30, 30] }); } }, 50);
     mapCard();
@@ -273,7 +277,7 @@
   function build() {
     var start = $("#f-start").value, end = $("#f-end").value, ks = R.kmOf(start), ke = R.kmOf(end);
     if (ks === null || ke === null || ke <= ks) { toast("Choose a finish after your start."); return; }
-    var inp = { start: start, end: /^Santiago/.test(end) ? "" : end, date: $("#f-date").value, mode: F.mode, pace: F.pace, rest: "none", bed: F.bed, road: F.mode !== "foot" && F.road === "1" };
+    var inp = { start: start, end: /^Santiago/.test(end) ? "" : end, date: $("#f-date").value, mode: F.mode, pace: F.pace, rest: F.rest || "none", bed: F.bed, road: F.mode !== "foot" && F.road === "1" };
     if (F.mode === "ebike") { inp.batteryWh = +$("#f-bw").value; inp.reservePct = 20; }
     if (F.mode !== "foot") { S("tsllRoadRide", F.road === "1" ? "1" : "0"); }
     try { var p = E.build(R, inp); p.appOnly = 1; p.made = Date.now(); NOTE = ""; if (inp.end) { var ie = p.days.findIndex(function (y) { return y.km >= ke - 0.05; }); if (ie >= 0) { p.days = p.days.slice(0, ie + 1); } } hist = []; plan = p; save(); sel = 0; renderAll(); window.scrollTo(0, 0); }
@@ -292,6 +296,7 @@
     var a = t.getAttribute("data-a"), i = +t.getAttribute("data-i");
     if (a === "prevplan") { try { var pv = JSON.parse(L("ocApp1Prev") || "null"); if (pv && pv.days) { pv.made = Date.now(); hist.push(plan); plan = pv; NOTE = ""; S("ocApp1", JSON.stringify(plan)); renderAll(); return; } } catch (eP) { /* keep current */ } }
     if (a === "build") { build(); } else if (a === "setup") { renderSetup(); window.scrollTo(0, 0); } else if (a === "cancel") { renderPlan(); }
+    else if (a === "book" || a === "unbook") { var yb = plan.days[+t.getAttribute("data-i")]; if (yb) { var old0 = JSON.parse(JSON.stringify(plan)); hist.push(old0); plan.bookings = plan.bookings || {}; var kb = yb.date + "|" + yb.n; if (a === "book") { plan.bookings[kb] = { nights: yb.nights || 1 }; } else { delete plan.bookings[kb]; } save(); renderAll(); toast(a === "book" ? "Marked as booked: " + lab(yb) + ", " + fD(yb.date) + ". Changes elsewhere will keep this night." : "No longer marked as booked.", true); } }
     else if (a === "undo") { if (hist.length) { plan = hist.pop(); save(); renderAll(); } $("#toast").hidden = true; }
     else if (a === "beds" || a === "pick") { sel = i; show("beds"); }
     else if (a === "showday") { show("plan"); var el = document.getElementById("d" + i); if (el) { el.scrollIntoView({ block: "center" }); } }
@@ -309,7 +314,7 @@
 
   /* ---------- start ---------- */
   function start() {
-    plan = loadPlan(); prepLine(); renderAll();
+    plan = loadPlan(); try { var h0 = JSON.parse(L("ocApp1Hist") || "[]"); if (plan && Array.isArray(h0) && h0.length && h0[h0.length - 1].inputs && h0[h0.length - 1].inputs.start === plan.inputs.start && h0[h0.length - 1].inputs.date === plan.inputs.date) { hist = h0; } } catch (eH0) { hist = []; } /* A5: Undo survives a reload */ prepLine(); renderAll();
     if (location.hash === "#map") { show("map"); } else if (location.hash === "#beds") { show("beds"); }
   }
   Promise.all(["data/route-line.json", "data/beds.json"].map(function (u) { return fetch(u).then(function (r) { return r.json(); }); }))

@@ -12,5 +12,11 @@ self.addEventListener("fetch", function (e) {
   }
   if (new URL(u).origin !== location.origin) { return; }
   /* app files: network first (so updates arrive), cache when offline */
-  e.respondWith(fetch(e.request).then(function (r) { if (r.ok) { var c2 = r.clone(); caches.open(V).then(function (c) { c.put(e.request, c2); }); } return r; }).catch(function () { return caches.match(e.request).then(function (m) { return m || caches.match("/app/"); }); }));
+  /* A5: a slow or broken connection (no answer in 5 s, a server error or a Wi-Fi login page) uses the saved copy */
+  var cached = function () { return caches.match(e.request).then(function (m) { return m || caches.match("/app/"); }); };
+  var net = new Promise(function (ok, no) {
+    var tm = setTimeout(function () { no(new Error("timeout")); }, 5000);
+    fetch(e.request).then(function (r) { clearTimeout(tm); if (r.ok && !r.redirected) { var c2 = r.clone(); caches.open(V).then(function (c) { c.put(e.request, c2); }); ok(r); } else { no(new Error("bad " + r.status)); } }, function (er) { clearTimeout(tm); no(er); });
+  });
+  e.respondWith(net.catch(function () { return cached().then(function (m) { return m || fetch(e.request); }); }));
 });

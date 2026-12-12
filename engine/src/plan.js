@@ -98,6 +98,24 @@ function build(route, inputs) {
     sinceRest = rest ? 0 : sinceRest + 1;
     date = addDays(date, nights); cur = best.km;
   }
+  /* a tiny last day (under 8 km on foot, 20 km by bike): ride on to the end the day before if that fits, or share
+     the last two days more evenly */
+  var minLast = inputs.mode === "foot" ? 8 : 20, L2 = days[days.length - 1], P2 = days[days.length - 2];
+  if (P2 && L2.dist < minLast && !P2.rest && P2.nights === 1) {
+    var mg = mkDay(route, inputs, P2.from, placeOf(route, L2), P2.date, L2.nights, L2.rest);
+    if (!overLimit(mg, inputs) || !canSplit(route, inputs, mg)) { days.splice(days.length - 2, 2, mg); }
+    else {
+      var bestM = null, bsM = 1e9;
+      route.places.forEach(function (p) {
+        if (p.km <= P2.from + 0.1 || p.km >= L2.km - 0.1 || !route.canSleep(p, inputs, d(P2.date))) { return; }
+        var a = mkDay(route, inputs, P2.from, p, P2.date, 1, 0), b = mkDay(route, inputs, p.km, placeOf(route, L2), addDays(P2.date, 1), L2.nights, L2.rest);
+        if (overLimit(a, inputs) || overLimit(b, inputs) || b.dist < minLast) { return; }
+        var sc = Math.abs(a.dist - b.dist) + (p.t === "s" ? 3 : 0);
+        if (sc < bsM) { bsM = sc; bestM = [a, b]; }
+      });
+      if (bestM) { days.splice(days.length - 2, 2, bestM[0], bestM[1]); }
+    }
+  }
   return { inputs: inputs, days: days, bookings: {} };
 }
 
@@ -202,10 +220,15 @@ function relink(route, plan, i, oldDays) {
     if (same && date2 === bk.date && Math.abs(B.from - prevKm) < 0.05) {
       mid = between;
     } else {
-      var anchors = between.filter(function (y) { return y.nights > 1 || y.pinned; });
-      var sp = spread(route, inputs, cur.km, leave, placeOf(route, B), bk.date, anchors);
-      if (!sp) { return { ok: false, why: "booking", booking: B.n, date: bk.date }; }
-      mid = sp.slice(0, -1);
+      /* E40: the smallest change first: keep every old stop and absorb the difference next to the change
+         (merge two days, or split one) before re-spreading the whole stretch */
+      mid = localFit(route, inputs, cur, leave, between, B, bk.date);
+      if (!mid) {
+        var anchors = between.filter(function (y) { return y.nights > 1 || y.pinned; });
+        var sp = spread(route, inputs, cur.km, leave, placeOf(route, B), bk.date, anchors);
+        if (!sp) { return { ok: false, why: "booking", booking: B.n, date: bk.date }; }
+        mid = sp.slice(0, -1);
+      }
     }
     var pk2 = mid.length ? mid[mid.length - 1].km : cur.km;
     var Bn = mkDay(route, inputs, pk2, placeOf(route, B), bk.date, B.nights, B.rest);
@@ -218,6 +241,58 @@ function relink(route, plan, i, oldDays) {
   }
   plan.days = days;
   return { ok: true };
+}
+
+/* Days from cur (leaving on leave) through the old stops in between to booked stop B on arriveDate, changing as
+   few days as possible: the same stops if the nights add up; one stop dropped (two days merged) if there is one
+   night too many; one day split if there is one night too few. Every day within the limit, or null. */
+function localFit(route, inputs, cur, leave, between, B, arriveDate) {
+  if (!arriveDate || !leave) { return null; }
+  var need = daysBetween(leave, arriveDate), have = 0; between.forEach(function (y) { have += y.nights; });
+  var mk = function (stops) {
+    var out = [], prev = cur.km, date = leave;
+    for (var k = 0; k < stops.length; k++) { var y = stops[k], z = mkDay(route, inputs, prev, placeOf(route, y), date, y.nights, y.rest); if (y.pinned) { z.pinned = 1; } out.push(z); prev = y.km; date = addDays(date, y.nights); }
+    var last = mkDay(route, inputs, prev, placeOf(route, B), date, 1, 0);
+    if (date !== arriveDate) { return null; }
+    if (out.concat([last]).some(function (z, k2) { return overLimit(z, inputs, k2 === out.length) && canSplit(route, inputs, z); })) { return null; }
+    return out;
+  };
+  /* re-spread the smallest window after the change; the stops after the window keep their own dates */
+  var windowFit = function () {
+    var sum = 0, dates = [];
+    for (var q = between.length - 1; q >= 0; q--) { dates[q] = addDays(arriveDate, -(sum + between[q].nights)); sum += between[q].nights; }
+    for (var w = 0; w < between.length; w++) {
+      if (between[w].pinned || between[w].nights > 1) { /* keep anchors inside the window */ }
+      if (daysBetween(leave, dates[w]) < 1) { continue; }
+      var anc = between.slice(0, w).filter(function (y) { return y.nights > 1 || y.pinned; });
+      var sp = spread(route, inputs, cur.km, leave, placeOf(route, between[w]), dates[w], anc);
+      if (!sp) { continue; }
+      var head = sp.slice(0, -1).map(function (z) { return { n: z.n, lab: z.lab, km: z.km, nights: z.nights, rest: z.rest, pinned: z.pinned }; });
+      var r2 = mk(head.concat(between.slice(w))); if (r2) { return r2; }
+    }
+    return null;
+  };
+  if (need === have) { return mk(between) || windowFit(); }
+  if (need === have - 1) {
+    for (var j = 0; j < between.length; j++) {
+      if (between[j].nights > 1 || between[j].pinned || between[j].rest) { continue; }
+      var r = mk(between.slice(0, j).concat(between.slice(j + 1))); if (r) { return r; }
+    }
+    return windowFit();
+  }
+  if (need === have + 1) {
+    var stops = between.concat([B]), prevKm = cur.km, bestS = null, bsc = -1;
+    for (var j2 = 0; j2 < stops.length; j2++) {
+      var y2 = stops[j2], cands = route.places.filter(function (p) { return p.km > prevKm + 0.1 && p.km < y2.km - 0.1 && route.canSleep(p, inputs, d(leave)); });
+      cands.forEach(function (p) {
+        var a = route.dist(prevKm, p.km, inputs.mode, inputs.road), b = route.dist(p.km, y2.km, inputs.mode, inputs.road), sc = Math.min(a, b) - (p.t === "s" ? 3 : 0);
+        if (Math.min(a, b) >= (inputs.mode === "foot" ? 5 : 15) && sc > bsc) { bsc = sc; bestS = [j2, p]; }
+      });
+      prevKm = y2.km;
+    }
+    if (bestS) { var ins = between.slice(); ins.splice(bestS[0], 0, { n: bestS[1].n, lab: bestS[1].lab, km: bestS[1].km, nights: 1, rest: 0 }); var r3 = mk(ins); if (r3) { return r3; } }
+  }
+  return windowFit();
 }
 
 /* The next booked night after day i (old plan), or null. */
@@ -244,20 +319,25 @@ function soonerStop(route, plan, i) {
     });
     return best ? { to: best, split: true } : { why: "no split" };
   }
-  var fallback = null;
-  for (var k = ps.length - 1; k >= 0; k--) {
-    var p = ps[k], a2 = mkDay(route, inputs, x.from, p, x.date, 1, 0);
-    if (a2.dist < minD) { break; }
-    var endKm = nx ? nx.km : x.km, b2 = mkDay(route, inputs, p.km, route.placeAt(endKm) || placeOf(route, x), x.date, 1, 0);
-    if (nx && overLimit(b2, inputs, dayBooked(plan, nx))) {
-      /* dropping this stop makes the next day too long: keep it as the next day instead (one more day) */
-      var b3 = mkDay(route, inputs, p.km, placeOf(route, x), x.date, 1, 0);
-      if (!fallback && b3.dist >= minD && !overLimit(b3, inputs, dayBooked(plan, x))) { fallback = p; }
-      continue;
+  /* E50/E51/E18: the latest sensible stop before today's end, preferring stage towns. Either the next day
+     takes the rest of the way (shift), or, when that would make it too long, today's old stop stays as its
+     own short day (split, one more day) if that day is at least 5 km on foot / 15 km by bike. */
+  var minSplit = inputs.mode === "foot" ? 5 : 15, nb = nx ? dayBooked(plan, nx) : false, pick = null, ps2 = -1e9;
+  ps.forEach(function (p) {
+    var a2 = mkDay(route, inputs, x.from, p, x.date, 1, 0);
+    if (a2.dist < minD) { return; }
+    var shift = false, splitOk = false;
+    if (nx && !bookingOf(plan, x.n)) {
+      var b2 = mkDay(route, inputs, p.km, route.placeAt(nx.km) || placeOf(route, nx), x.date, 1, 0);
+      shift = !overLimit(b2, inputs, nb);
     }
-    return { to: p, split: !nx };
-  }
-  return fallback ? { to: fallback, split: true } : { why: "shortest" };
+    var b3 = mkDay(route, inputs, p.km, placeOf(route, x), x.date, 1, 0);
+    splitOk = b3.dist >= minSplit && !overLimit(b3, inputs, dayBooked(plan, x));
+    if (!shift && !splitOk) { return; }
+    var sc = p.km - (p.t === "s" ? 4 : 0) - (shift ? 0 : 3);
+    if (sc > ps2) { ps2 = sc; pick = { to: p, split: !shift }; }
+  });
+  return pick || { why: "shortest" };
 }
 
 /* The "Stop in X" choices for a day: each place once, only stops that make both days fit. */
@@ -281,7 +361,7 @@ function edit(route, plan0, kind, i, arg, opts) {
   var plan = clone(plan0), inputs = plan.inputs;
   var mv = opts.move ? [].concat(opts.move) : [];
   for (var m0 = 0; m0 < mv.length; m0++) { if (!moveBookingRaw(plan, mv[m0].n, mv[m0].to)) { return refuse(plan0, "no such booking"); } }
-  var days = plan.days, x = days[i], oldDays = clone(plan0.days), from = i;
+  var days = plan.days, x = days[i], oldDays = clone(plan0.days), from = i, askPlace = null;
   if (kind === "moveBooking") {
     if (!moveBookingRaw(plan, arg.n, arg.to)) { return refuse(plan0, "no such booking"); }
     var bi = days.findIndex(function (y) { return y.n === arg.n; });
@@ -299,9 +379,12 @@ function edit(route, plan0, kind, i, arg, opts) {
     return refuse(plan0, "noday");
   } else if (kind === "nightPlus" || kind === "restDay") {
     x.nights += 1; if (kind === "restDay") { x.rest = 1; }
+    /* E46: on a booked night the booking now covers the extra night too (the message asks to tell the place) */
+    var bkx = plan.bookings[keyOf(x)]; if (bkx) { bkx.nights = x.nights; askPlace = x.n; }
   } else if (kind === "nightMinus") {
     if (x.nights <= 1) { return refuse(plan0, "already one night"); }
     x.nights -= 1; if (x.rest && x.nights === 1) { x.rest = 0; }
+    var bkm = plan.bookings[keyOf(x)]; if (bkm) { bkm.nights = x.nights; askPlace = x.n; }
   } else if (kind === "stopAt" || kind === "stopSooner" || kind === "goFurther") {
     var bx = bookingOf(plan, x.n);
     if (bx && bx.date === x.date && !opts.move) {
@@ -309,6 +392,8 @@ function edit(route, plan0, kind, i, arg, opts) {
       return refuse(plan0, "booked night", { n: x.n, date: x.date });
     }
     var to, split = false;
+    /* E43: a rest-day stop (two nights in a city) keeps its city: moving the stop would move the rest day to a village */
+    if ((kind === "stopSooner" || kind === "goFurther") && x.rest) { return refuse(plan0, "rest stop", { n: x.n }); }
     if (kind === "stopSooner") {
       var s = soonerStop(route, plan0, i);
       if (!s.to) { return refuse(plan0, s.why === "no split" ? "no stop fits" : "already the shortest sensible day"); }
@@ -324,7 +409,7 @@ function edit(route, plan0, kind, i, arg, opts) {
     var nx = split ? mkDay(route, inputs, x.from, to, x.date, 1, 0) : mkDay(route, inputs, x.from, to, x.date, x.nights, x.rest); nx.pinned = 1;
     var bTo = bookingOf(plan, to.n), toBooked = !!(bTo && bTo.date === x.date);
     if (overLimit(nx, inputs, toBooked)) {
-      return refuse(plan0, "over limit", { day: i + 1, n: to.n, dist: nx.dist, wh: Math.round(wh(nx)) });
+      return refuse(plan0, "over limit", { day: i + 1, n: to.n, dist: nx.dist, up: nx.up || 0, wh: Math.round(wh(nx)), lim: limits(inputs).km });
     }
     days[i] = nx;
     /* split: the old stop stays and becomes the next day; otherwise it is dropped */
@@ -341,7 +426,19 @@ function edit(route, plan0, kind, i, arg, opts) {
   if (JSON.stringify(plan.days) === JSON.stringify(plan0.days) && JSON.stringify(plan.bookings) === JSON.stringify(plan0.bookings)) {
     return refuse(plan0, "no change");
   }
-  return done(plan0, plan);
+  /* E47: one night fewer that only fits by adding a new stop before the next booking: moving that booking back a
+     day (often undoing an earlier move) keeps the plan as it was, so offer that instead */
+  if (kind === "nightMinus" && !opts.move && !opts.noOffer) {
+    var added = plan.days.filter(function (y) { return !plan0.days.some(function (z) { return z.n === y.n; }); });
+    var nb = nextBooking(plan0, i);
+    if (added.length && nb) {
+      var alt = edit(route, plan0, kind, i, arg, { move: { n: nb.n, from: nb.date, to: addDays(nb.date, -1) }, noOffer: true });
+      if (alt.ok && !alt.plan.days.some(function (y) { return !plan0.days.some(function (z) { return z.n === y.n; }); })) {
+        return refuse(plan0, "rule", { problems: [], offer: { n: nb.n, from: nb.date, to: addDays(nb.date, -1) }, better: true });
+      }
+    }
+  }
+  var res = done(plan0, plan); if (askPlace) { res.message.askPlace = askPlace; res.message.lines.unshift("Ask " + askPlace + " to change your booking to " + bookingOf(plan, askPlace).nights + " night" + (bookingOf(plan, askPlace).nights > 1 ? "s" : "") + "."); } return res;
 }
 function refuse(plan, reason, extra) { return { plan: plan, ok: false, reason: reason, detail: extra || null, message: null }; }
 function done(plan0, plan) { var m = describe(plan0, plan); return { plan: plan, ok: true, changed: m.changed, message: m }; }
@@ -366,10 +463,19 @@ function withOffer(route, plan0, kind, i, arg, opts, res) {
   return res;
 }
 
+/* Go further (E56): the nearest stage town past today's stop that leaves the next day at least 8 km on foot /
+   20 km by bike, or the next day's own stop (the two days become one); never a hamlet that leaves a tiny day. */
 function nextStop(route, plan, i) {
-  var x = plan.days[i], inputs = plan.inputs, nx = plan.days[i + 1];
+  var x = plan.days[i], inputs = plan.inputs, nx = plan.days[i + 1], minD = inputs.mode === "foot" ? 8 : 20;
   var c2 = route.places.filter(function (p) { return p.km > x.km + 0.05 && (!nx || p.km < nx.km + 0.05) && route.canSleep(p, inputs, d(x.date)); });
-  return c2.length ? c2[0] : null;
+  var ok = c2.filter(function (p) {
+    var a = mkDay(route, inputs, x.from, p, x.date, 1, 0);
+    if (overLimit(a, inputs, false)) { return false; }
+    if (!nx || Math.abs(p.km - nx.km) < 0.05) { return true; }
+    return mkDay(route, inputs, p.km, route.placeAt(nx.km) || placeOf(route, nx), x.date, 1, 0).dist >= minD;
+  });
+  var m = ok.filter(function (p) { return p.t === "m"; });
+  return m.length ? m[0] : (ok.length ? ok[0] : (c2.length ? c2[0] : null));
 }
 
 /* ---------- settings (battery, pace, reserve) ----------
@@ -508,7 +614,7 @@ function check(before, after, exemptKm, route) {
     if (sameLimits && oldPk[pk(y)]) { return; }
     if (overLimit(y, inputs, dayBooked(after, y)) && !(sameLimits && oldTo[y.n] !== undefined && y.dist <= oldTo[y.n] + 0.5) &&
         !(route && !canSplit(route, inputs, y))) { /* decision 11 Dec: a day with no bed of the plan's kind in between is allowed */
-      probs.push({ rule: "limit", day: k + 1, n: y.n, dist: y.dist, wh: Math.round(wh(y)) });
+      probs.push({ rule: "limit", day: k + 1, n: y.n, dist: y.dist, up: y.up || 0, wh: Math.round(wh(y)), lim: limits(inputs).km });
     }
   });
   var have = {}; after.days.forEach(function (y) { have[keyOf(y)] = 1; });

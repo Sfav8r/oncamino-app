@@ -173,7 +173,7 @@ test("M3 Rafael: the live site's Castrojeriz night 4 (Wed 9 Jun) is refused with
    (M3 Rafael: Vilamaior → Santiago 9.2 km by bike; C-ebike: last day into León 7.8 km).
    Edits already refuse a "tiny last day" (under 8 km walking, 20 km by bike); fresh plans don't.
    Marked todo so it shows in the output without failing the build. */
-test("fresh plans never end with a tiny last day", { todo: "builder: merge or re-spread a last day under 8 km (walking) / 20 km (bike, e-bike)" }, function () {
+test("fresh plans never end with a tiny last day", function () {
   var bad = [];
   S.personas.concat(S.stretches).forEach(function (sc) {
     var p = E.build(route, sc.inputs), L = p.days[p.days.length - 1], min = sc.inputs.mode === "foot" ? 8 : 20;

@@ -125,16 +125,11 @@ test("E4: every day keeps one distance after any edit (no switch between road an
   });
 });
 
-test("E7: Stop sooner on a rest-night day keeps the rest night or says it's removed", function () {
+test("E7/E43: Stop sooner and Go further on a rest-day city keep the rest day in the city (refused with the reason)", function () {
   var p = plan(DAN), seen = 0;
   p.days.forEach(function (y, i) {
     if (!y.rest) { return; }
-    var r = E.edit(route, p, "stopSooner", i); if (!r.ok) { return; }
-    seen++;
-    var restB = r.plan.days.filter(function (z) { return z.rest; }).length, restA = p.days.filter(function (z) { return z.rest; }).length;
-    var stillThere = r.plan.days.some(function (z) { return z.n === y.n && z.rest; });
-    if (restB < restA) { assert.ok(r.message.restRemoved.indexOf(y.n) >= 0, "message says the rest night in " + y.n + " is removed"); }
-    else if (!stillThere) { assert.match(r.message.text, new RegExp("rest night in " + y.n + " is now in")); }
+    ["stopSooner", "goFurther"].forEach(function (k) { var r = E.edit(route, p, k, i); seen++; assert.strictEqual(r.ok, false); assert.strictEqual(r.reason, "rest stop"); });
   });
   assert.ok(seen > 0, "at least one rest-night day tested");
 });
