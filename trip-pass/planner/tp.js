@@ -15,7 +15,7 @@
   if (!URL0 || L("ocTP") !== "1") { return; }
   window.OC_TP = 1;
 
-  var showReply = false, st = null, busy = false, msg = "", reply = null, ask = "", confirmRb = null, planOffer = null, comp = "", refundAsk = false, lastLoad = 0, synced = "";
+  var code = "", showReply = false, st = null, busy = false, msg = "", reply = null, ask = "", confirmRb = null, planOffer = null, comp = "", refundAsk = false, lastLoad = 0, synced = "";
   var LANG = (document.documentElement.lang || "en").slice(0, 2).toLowerCase();
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   /* replies: plain text with **bold**, "- " lists and blank-line paragraphs, escaped first */
@@ -102,8 +102,15 @@
       var pc = ["easy", "moderate", "strong", "very strong"][planOffer.inputs.pace] || "moderate", rs = { none: "no rest days", few: "a few rest days", auto: "a rest day about once a week" }[planOffer.inputs.rest] || "";
       h += '<div class="sum" style="background:#eef3fb"><p><strong>The Guide\'s new plan:</strong> start in ' + esc(planOffer.inputs.start) + " on " + esc(nice(planOffer.inputs.date)) + ", " + esc(pc) + " pace, " + esc(rs) + ". That's about " + pd.length + " days, arriving around " + esc(nice(last.date)) + ". The planner makes the final days and keeps your booked nights.</p><div class=\"btns\"><button type=\"button\" data-a=\"tp-use\">Use this plan</button><button type=\"button\" data-a=\"tp-keep\">Keep my current plan</button></div></div>";
     }
+    if (!st.has_pass) {
+      h += '<details style="margin-top:8px"><summary>Joining a travel companion\'s Trip Pass?</summary><p class="note">If the person you\'re traveling with bought the AI Trip Pass, ask them for their code and enter it here.</p><label for="oc-tp-c">Code</label><input id="oc-tp-c" type="text" autocapitalize="characters" autocomplete="off" placeholder="ABCD-2345" value="' + esc(comp) + '" style="width:100%;font-size:18px;padding:8px;box-sizing:border-box;letter-spacing:2px"><div class="btns"><button type="button" data-a="tp-join">Join their Trip Pass</button></div></details>';
+    }
     if (st.has_pass && st.role === "buyer") {
-      h += '<details style="margin-top:8px"><summary>Travel companion</summary><p class="note">One person traveling with you can use this Trip Pass too. You share the same questions and rebuilds. They need an OnCamino account (signed in once).</p>' + (st.has_companion ? '<p class="note">A companion is added. Adding someone else replaces them.</p>' : "") + '<label for="oc-tp-c">Their OnCamino email</label><input id="oc-tp-c" type="email" value="' + esc(comp) + '" style="width:100%;font-size:16px;padding:8px;box-sizing:border-box"><div class="btns"><button type="button" data-a="tp-comp">Add companion</button></div></details>';
+      h += '<details style="margin-top:8px"' + (code ? " open" : "") + '><summary>Travel companion</summary><p class="note">One person traveling with you can use this Trip Pass too, from their own phone. You share the same questions and rebuilds.</p>'
+        + (st.has_companion ? '<p class="note"><strong>Your companion is added.</strong> A new code lets someone else join in their place.</p>' : "")
+        + (code ? '<p>Send them this code: <strong style="font-size:22px;letter-spacing:2px">' + esc(code) + '</strong></p><p class="note">They sign in to OnCamino, make or open their own plan, and enter the code under "Joining a travel companion\'s Trip Pass?". It works once.</p>' : "")
+        + '<div class="btns"><button type="button" data-a="tp-code">' + (code ? "Copy the code" : "Get a code for my companion") + "</button>"
+        + (st.has_companion ? '<button type="button" data-a="tp-rmc">Remove my companion</button>' : "") + "</div></details>";
       if (st.refund_possible) { h += refundAsk ? '<div class="sum" role="alertdialog"><p>Request a refund? Your Trip Pass ends right away and the $30 goes back to your card. The map, your plan and SOS stay free.</p><div class="btns"><button type="button" data-a="tp-refyes">Yes, refund me</button><button type="button" data-a="tp-refno">Keep my pass</button></div></div>' : '<p class="note"><button type="button" class="ch" data-a="tp-ref">Request a refund</button></p>'; }
     }
     return h + '<p class="note">The map, the manual planner, your saved plan, offline maps and SOS are always free.</p></div>';
@@ -169,7 +176,12 @@
     if (a === "tp-keep") { planOffer = null; msg = "Kept your current plan. The rebuild still counted, because the Guide made the plan."; paint(); return; }
     if (a === "tp-sos") { var b = document.getElementById("oc-sos-top") || document.querySelector("#tsll-loc-btn,[id*=sos] button"); if (b) { b.click(); } else { location.href = "tel:112"; } return; }
     if (a === "tp-buy") { var d = dates(); if (!d) { msg = "Make your plan first, so the pass knows your trip dates."; paint(); return; } call("checkout", { planned_start: d.start, planned_finish: d.finish, back: location.pathname }, function (s, j) { if (s === 200 && j.url) { location.href = j.url; } else { msg = j.message || "Checkout isn't available right now."; } }); return; }
-    if (a === "tp-comp") { var ce = document.getElementById("oc-tp-c"); comp = ce ? ce.value.trim() : ""; if (!comp) { msg = "Type your companion's email first."; paint(); return; } call("companion", { email: comp }, function (s, j) { msg = j.message || ""; if (s === 200) { comp = ""; load(true); } }); return; }
+    if (a === "tp-code") {
+      if (code) { try { navigator.clipboard.writeText(code).then(function () { msg = "Code copied. Paste it in a message to your companion."; paint(); }, function () {}); } catch (e) {} return; }
+      call("invite", {}, function (s, j) { if (s === 200) { code = j.code; msg = ""; } else { msg = j.message || ""; } }); return;
+    }
+    if (a === "tp-rmc") { call("remove_companion", {}, function (s, j) { msg = j.message || ""; code = ""; load(true); }); return; }
+    if (a === "tp-join") { var ce = document.getElementById("oc-tp-c"); comp = ce ? ce.value.trim() : ""; if (!comp) { msg = "Type the code first."; paint(); return; } call("join", { code: comp }, function (s, j) { msg = j.message || ""; if (s === 200) { comp = ""; load(true); } }); return; }
     if (a === "tp-ref") { refundAsk = true; paint(); return; }
     if (a === "tp-refno") { refundAsk = false; paint(); return; }
     if (a === "tp-refyes") { refundAsk = false; call("refund", {}, function (s, j) { msg = j.message || ""; reply = null; load(true); }); return; }

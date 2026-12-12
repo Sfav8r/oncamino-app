@@ -11,7 +11,8 @@ import { loadEngine, buildPlan } from "../supabase/functions/trip-pass/engine.js
 const ENGINE = loadEngine(fs.readFileSync(new URL("../supabase/functions/trip-pass/oncamino-engine.js", import.meta.url), "utf8"));
 import { verifyStripe, signStripe } from "../supabase/functions/trip-pass/sig.js";
 
-const MIG = fs.readFileSync(new URL("../supabase/migrations/20261212_trip_pass.sql", import.meta.url), "utf8");
+const MIG = fs.readFileSync(new URL("../supabase/migrations/20261212_trip_pass.sql", import.meta.url), "utf8")
+  + "\n" + fs.readFileSync(new URL("../supabase/migrations/20261212b_companion_code.sql", import.meta.url), "utf8");
 const WHSEC = "whsec_test_local";
 const U1 = "11111111-1111-1111-1111-111111111111", U2 = "22222222-2222-2222-2222-222222222222", U3 = "33333333-3333-3333-3333-333333333333";
 const EMAILS = { "monica@example.com": U2, "carol@example.com": U3 };
@@ -303,6 +304,27 @@ test("a companion shares the same pass and allowance; only the buyer manages it"
   assert.equal((await t.call("status", U3, { trip_ref: "trip" })).body.questions_left, 149);
   await t.db.exec(`set role authenticated; set request.jwt.sub = '${U3}';`);
   assert.equal((await t.db.query("select count(*)::int n from trippass.passes")).rows[0].n, 1, "the companion can read the shared pass"); await t.db.exec("reset role");
+});
+
+test("companion by code: single use, from the companion's own saved trip; the buyer can remove them", async () => {
+  const t = await setup(); await t.pay(U1, "trip", "2027-05-20");
+  assert.equal((await t.call("invite", U2, { trip_ref: "trip" })).status, 403, "no pass, no code");
+  const inv = await t.call("invite", U1, { trip_ref: "trip" }); assert.equal(inv.status, 200); assert.match(inv.body.code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  assert.equal((await t.call("invite", U1, { trip_ref: "trip" })).body.code, inv.body.code, "same code until used");
+  assert.equal((await t.call("join", U1, { trip_ref: "trip", code: inv.body.code })).status, 409, "the buyer can't join their own pass");
+  assert.equal((await t.call("join", U2, { trip_ref: "her-trip", code: "ABCD-EFGH" })).body.error, "code_unknown");
+  const j = await t.call("join", U2, { trip_ref: "her-trip", code: inv.body.code.toLowerCase().replace("-", " ") });
+  assert.equal(j.status, 200); assert.match(j.body.message, /share this AI Trip Pass/);
+  const m = (await t.call("status", U2, { trip_ref: "her-trip" })).body; assert.equal(m.role, "companion"); assert.equal(m.questions_left, 150);
+  assert.equal((await t.call("ask", U2, { trip_ref: "her-trip", text: "Where to rest in León?" })).body.questions_left, 149);
+  assert.equal((await t.call("status", U1, { trip_ref: "trip" })).body.questions_left, 149, "same allowance from her own plan");
+  assert.equal((await t.call("join", U3, { trip_ref: "c", code: inv.body.code })).body.error, "code_unknown", "a code works once");
+  const inv2 = await t.call("invite", U1, { trip_ref: "trip" }); assert.notEqual(inv2.body.code, inv.body.code, "a new code after it's used");
+  assert.equal((await t.call("remove_companion", U2, { trip_ref: "her-trip" })).status, 403);
+  assert.equal((await t.call("remove_companion", U1, { trip_ref: "trip" })).status, 200);
+  assert.equal((await t.call("status", U2, { trip_ref: "her-trip" })).body.has_pass, false, "removed companion loses access");
+  t.setClock("2027-07-01T00:00:00Z");
+  assert.equal((await t.call("join", U3, { trip_ref: "c", code: inv2.body.code })).body.error, "expired");
 });
 
 test("refund: before the trip starts and with fewer than 10 used; access ends at once", async () => {

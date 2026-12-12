@@ -21,7 +21,7 @@ export function makeAI(env, fetchFn = fetch) {
   if (prov !== "anthropic" && prov !== "openai") { throw new Error("TP_PROVIDER must be anthropic or openai"); }
   const key = prov === "openai" ? env.OPENAI_API_KEY : env.ANTHROPIC_API_KEY;
   const mC = env.TP_MODEL_CLASSIFY || (prov === "openai" ? env.TRIP_PASS_MODEL : "claude-haiku-5-5"), mA = env.TP_MODEL_ANSWER || (prov === "openai" ? env.TRIP_PASS_MODEL : "claude-sonnet-5-5");
-  const price = JSON.parse(env.TP_PRICES || "{}"); // {"model": [usd per million in, usd per million out]}
+  const price = Object.assign({ "claude-sonnet-5-5": [2, 10], "claude-haiku-5-5": [0.1, 0.5] }, JSON.parse(env.TP_PRICES || "{}")); // USD per million tokens in/out (Claude API price list, Dec 2026) // {"model": [usd per million in, usd per million out]}
   async function call(model, system, text, maxTokens) {
     const sig = AbortSignal.timeout(maxTokens > 500 ? 45000 : 12000); // a slow reply is a failed reply: nothing counted
     let r, j, usage, out;

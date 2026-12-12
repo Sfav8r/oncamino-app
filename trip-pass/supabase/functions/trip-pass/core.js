@@ -24,7 +24,7 @@ const ERR = {
   tp_no_pass: [402, "no_pass"], tp_expired: [403, "expired"], tp_questions_used_up: [429, "questions_used_up"],
   tp_rebuilds_used_up: [429, "rebuilds_used_up"], tp_free_used_up: [402, "free_used_up"], tp_slow_down: [429, "slow_down"],
   tp_trip_too_far: [400, "trip_too_far"], tp_trip_over: [400, "trip_over"], tp_wrong_amount: [400, "wrong_amount"],
-  tp_refund_started: [400, "refund_started"], tp_refund_used: [400, "refund_used"], tp_companion_self: [400, "companion_self"],
+  tp_refund_started: [400, "refund_started"], tp_refund_used: [400, "refund_used"], tp_companion_self: [400, "companion_self"], tp_code_unknown: [404, "code_unknown"],
 };
 const FREE_AFTER = new Set(["no_pass", "expired", "questions_used_up", "free_used_up"]);
 function code(e) { var m = String((e && e.message) || e).match(/tp_[a-z_]+/); return m ? m[0] : null; }
@@ -100,6 +100,27 @@ export async function handle(action, req, deps) {
     var cid = email ? await deps.findUser(email) : null;
     if (!cid) { return bad(404, "companion_unknown", t(lang, "companion_unknown")); }
     try { await deps.sql("set_companion", { p_user: u.id, p_trip: trip, p_companion: cid }); return ok({ message: t(lang, "companion_ok", null, email) }); }
+    catch (e) { return fail(e, lang); }
+  }
+
+  if (action === "invite") {
+    var sti = await status();
+    if (!sti.has_pass || sti.role !== "buyer") { return bad(403, "buyer_only", t(lang, "buyer_only")); }
+    try { var code = await deps.sql("invite_code", { p_user: u.id, p_trip: trip, p_new: b.new === true }); return ok({ code, message: t(lang, "invite", null, code) }); }
+    catch (e) { return fail(e, lang); }
+  }
+
+  if (action === "join") {
+    var stj = await status();
+    if (stj.has_pass && stj.role === "buyer") { return bad(409, "already", t(lang, "already")); }
+    try { await deps.sql("join_pass", { p_user: u.id, p_trip: trip, p_code: String(b.code || "").slice(0, 20), p_at: at }); return ok({ message: t(lang, "joined") }); }
+    catch (e) { return fail(e, lang); }
+  }
+
+  if (action === "remove_companion") {
+    var stx = await status();
+    if (!stx.has_pass || stx.role !== "buyer") { return bad(403, "buyer_only", t(lang, "buyer_only")); }
+    try { await deps.sql("remove_companion", { p_user: u.id, p_trip: trip }); return ok({ message: t(lang, "companion_removed") }); }
     catch (e) { return fail(e, lang); }
   }
 

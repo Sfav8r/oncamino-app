@@ -26,6 +26,7 @@ const ARGS: Record<string, string[]> = {
   log_uncounted: ["p_user", "p_trip", "p_state", "p_tin", "p_tout", "p_cost", "p_model", "p_lang"],
   grant_pass: ["p_user", "p_trip", "p_finish", "p_payment", "p_amount", "p_currency", "p_at", "p_start"],
   set_companion: ["p_user", "p_trip", "p_companion"], request_refund: ["p_user", "p_trip", "p_at"],
+  invite_code: ["p_user", "p_trip", "p_new"], join_pass: ["p_user", "p_trip", "p_code", "p_at"], remove_companion: ["p_user", "p_trip"],
 };
 async function sql(name: string, a: Record<string, unknown>) {
   const names = ARGS[name].filter((k) => a[k] !== undefined); const vals = names.map((k) => a[k] instanceof Date ? (a[k] as Date).toISOString() : a[k]);
