@@ -83,7 +83,7 @@ export async function handle(action, req, deps) {
     if (fin.getTime() + 15 * 864e5 <= at.getTime()) { return fail(new Error("tp_trip_over"), lang); }
     var cap = new Date(at.getTime()); cap.setUTCMonth(cap.getUTCMonth() + (cur.max_months || 12));
     if (fin.getTime() + 14 * 864e5 > cap.getTime()) { return fail(new Error("tp_trip_too_far"), lang); } // the pass would run out before the trip ends
-    var s = await deps.stripe.checkout({ amount: cur.price_cents, currency: cur.currency, user_id: u.id, trip_ref: trip, planned_finish: b.planned_finish, planned_start: b.planned_start, lang });
+    var s = await deps.stripe.checkout({ amount: cur.price_cents, currency: cur.currency, user_id: u.id, trip_ref: trip, planned_finish: b.planned_finish, planned_start: b.planned_start, lang, back: b.back });
     return ok({ url: s.url, session: s.id });
   }
 

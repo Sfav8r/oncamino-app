@@ -2,7 +2,6 @@
 // Secrets (set by Paul in the staging project, never in code): ANTHROPIC_API_KEY, STRIPE_SECRET_KEY (sk_test_ only),
 // STRIPE_WEBHOOK_SECRET, TP_PRICES, TP_SITE_URL. SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_DB_URL are provided by Supabase.
 import postgres from "npm:postgres@3.4.5";
-import { createClient } from "npm:@supabase/supabase-js@2";
 import { handle } from "./core.js";
 import { makeAI } from "./ai.js";
 import { verifyStripe } from "./sig.js";
@@ -10,6 +9,7 @@ import { loadEngine, buildPlan } from "./engine.js";
 import SOURCES from "./sources.json" with { type: "json" };
 
 const env = Deno.env.toObject();
+const SITE = (env.TP_SITE_URL || "").trim().replace(/\/+$/, ""); // "https://oncamino.app", with or without a final slash in the secret
 // The planner engine is the live site's own file (the same code the planner runs). It is loaded on the first
 // rebuild only, so status, questions and SOS never depend on it. TP_ENGINE_URL can point elsewhere.
 const ENGINE_URL = env.TP_ENGINE_URL || "https://oncamino.app/wp-content/plugins/oncamino-map/parts/oncamino-app/oncamino-engine.js";
@@ -34,6 +34,13 @@ async function sql(name: string, a: Record<string, unknown>) {
   return rows[0].r;
 }
 const stripeKey = env.STRIPE_SECRET_KEY || "";
+const AUTH_URL = env.TP_AUTH_URL || "https://jagjpyxxjypomkawqgee.supabase.co";
+const AUTH_KEY = env.TP_AUTH_KEY || "sb_publishable_sTCaIdV6rjjaKpJ1ygRsYg_wIWH2yRc";
+// Back to the page the buyer came from (a path on the site only), with pass=ok or pass=cancel added.
+function backTo(back: string | undefined, r: string) {
+  const p = typeof back === "string" && /^\/[A-Za-z0-9\-_/]*$/.test(back) ? back : "/live-camino-francais-map/";
+  return p + "?plan=1&tp=1&pass=" + r;
+}
 const deps = {
   sql, now: () => new Date(), ai: makeAI(env),
   buildPlan: async (req: unknown, snap: unknown) => buildPlan(await engine(), req, snap),
@@ -42,18 +49,26 @@ const deps = {
   // refunds are requested here and paid back by Paul in the Stripe dashboard (no automatic money movement)
   async notifyRefund(p: { id: string; payment_ref: string }) { console.log("[trip-pass] refund requested", p.id, p.payment_ref); },
   sources: async () => SOURCES.map((s: { t: string; d: string; src: string }) => `- ${s.t} (${s.src}, ${s.d})`).join("\n"),
+  // Accounts: the token is checked with the site's own accounts (oncamino.app's "oncamino" project, public URL and
+  // publishable key), then with this project's own test accounts. Only the user id is used.
   async user(req: { token?: string }) {
     if (!req.token) return null;
-    const sb = createClient(env.SUPABASE_URL, env.SUPABASE_ANON_KEY);
-    const { data } = await sb.auth.getUser(req.token); return data.user ? { id: data.user.id } : null;
+    for (const [url, key] of [[AUTH_URL, AUTH_KEY], [env.SUPABASE_URL, env.SUPABASE_ANON_KEY]]) {
+      if (!url || !key) continue;
+      try {
+        const r = await fetch(url + "/auth/v1/user", { headers: { apikey: key, Authorization: "Bearer " + req.token }, signal: AbortSignal.timeout(6000) });
+        if (r.ok) { const u = await r.json(); if (u && u.id) return { id: u.id }; }
+      } catch (_) { /* try the next */ }
+    }
+    return null;
   },
   stripe: {
-    async checkout(a: { amount: number; currency: string; user_id: string; trip_ref: string; planned_finish: string; planned_start: string; lang: string }) {
+    async checkout(a: { amount: number; currency: string; user_id: string; trip_ref: string; planned_finish: string; planned_start: string; lang: string; back?: string }) {
       if (!/^(sk|rk)_test_/.test(stripeKey)) throw new Error("staging accepts Stripe test keys only"); // rk_ = restricted key (Checkout Sessions: write)
       const f = new URLSearchParams({ mode: "payment", "line_items[0][price_data][currency]": a.currency, "line_items[0][price_data][unit_amount]": String(a.amount),
         "line_items[0][price_data][product_data][name]": "OnCamino AI Trip Pass (one trip)", "line_items[0][quantity]": "1",
         "metadata[user_id]": a.user_id, "metadata[trip_ref]": a.trip_ref, "metadata[planned_finish]": a.planned_finish, "metadata[planned_start]": a.planned_start, locale: ({ en: "en", es: "es", de: "de", fr: "fr", it: "it", pt: "pt", ko: "ko" } as Record<string, string>)[a.lang] || "auto",
-        success_url: (env.TP_SITE_URL || "") + "/app/?pass=ok", cancel_url: (env.TP_SITE_URL || "") + "/app/?pass=cancel" });
+        success_url: SITE + backTo(a.back, "ok"), cancel_url: SITE + backTo(a.back, "cancel") });
       const r = await fetch("https://api.stripe.com/v1/checkout/sessions", { method: "POST", headers: { Authorization: "Bearer " + stripeKey, "content-type": "application/x-www-form-urlencoded" }, body: f });
       const j = await r.json(); if (!r.ok) throw new Error("stripe " + r.status); return { url: j.url, id: j.id };
     },
@@ -61,7 +76,7 @@ const deps = {
   },
   liveAllowed: false,
 };
-const CORS = { "access-control-allow-origin": env.TP_SITE_URL || "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "POST, OPTIONS" };
+const CORS = { "access-control-allow-origin": SITE || "*", "vary": "origin", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "POST, OPTIONS" };
 
 Deno.serve(async (r) => {
   if (r.method === "OPTIONS") return new Response(null, { headers: CORS });
