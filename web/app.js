@@ -32,7 +32,6 @@
   function writeBack() {
     try {
       var s = L("ocPlan2"); if (!s) { return; }
-      if (plan.days.some(function (y) { return y.n === "Valcarlos"; })) { return; } /* the main map's planner can't show a Valcarlos night from the app yet */
       var q = JSON.parse(s); if (!q || !q.snap || !Array.isArray(q.snap.N) || q.start !== plan.inputs.start || q.date !== plan.inputs.date || q.mode !== plan.inputs.mode) { return; }
       var pre = q.snap.N.filter(function (y) { return y.pre; }), old = {};
       q.snap.N.forEach(function (y) { if (!y.pre) { old[Number(y.km).toFixed(2)] = y; } });
