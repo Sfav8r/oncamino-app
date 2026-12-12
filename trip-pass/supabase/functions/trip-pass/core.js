@@ -141,7 +141,7 @@ export async function handle(action, req, deps) {
       an = await deps.ai.answer(text, { trip: snap, lang, sources: deps.sources ? await deps.sources() : "" }, kind);
       if (!an || !String(an.reply || "").trim()) { throw new Error("empty reply"); }
       if (kind === "rebuild") {
-        var built = an.plan_request && deps.buildPlan ? deps.buildPlan(an.plan_request, snap) : null;
+        var built = an.plan_request && deps.buildPlan ? await deps.buildPlan(an.plan_request, snap) : null;
         if (!built) { var eb = new Error("rebuild didn't build"); eb.usage = an.usage; eb.model = an.model; throw eb; }
         an.plan = built;
       }

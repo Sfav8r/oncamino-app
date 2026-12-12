@@ -10,7 +10,15 @@ import { loadEngine, buildPlan } from "./engine.js";
 import SOURCES from "./sources.json" with { type: "json" };
 
 const env = Deno.env.toObject();
-const ENGINE = loadEngine(await Deno.readTextFile(new URL("./oncamino-engine.js", import.meta.url)));
+// The planner engine is the live site's own file (the same code the planner runs). It is loaded on the first
+// rebuild only, so status, questions and SOS never depend on it. TP_ENGINE_URL can point elsewhere.
+const ENGINE_URL = env.TP_ENGINE_URL || "https://oncamino.app/wp-content/plugins/oncamino-map/parts/oncamino-app/oncamino-engine.js";
+let enginePromise: Promise<unknown> | null = null;
+function engine() {
+  enginePromise ??= fetch(ENGINE_URL).then((r) => { if (!r.ok) throw new Error("engine " + r.status); return r.text(); }).then(loadEngine)
+    .catch((e) => { enginePromise = null; throw e; });
+  return enginePromise;
+}
 const db = postgres(env.SUPABASE_DB_URL, { prepare: false, max: 3 });
 const ARGS: Record<string, string[]> = {
   status: ["p_user", "p_trip", "p_at"], update_finish: ["p_user", "p_trip", "p_finish", "p_start"], reserve: ["p_user", "p_trip", "p_kind", "p_at", "p_lang"],
@@ -28,7 +36,7 @@ async function sql(name: string, a: Record<string, unknown>) {
 const stripeKey = env.STRIPE_SECRET_KEY || "";
 const deps = {
   sql, now: () => new Date(), ai: makeAI(env),
-  buildPlan: (req: unknown, snap: unknown) => buildPlan(ENGINE, req, snap),
+  buildPlan: async (req: unknown, snap: unknown) => buildPlan(await engine(), req, snap),
   // a companion must already have an OnCamino account (they sign in once)
   async findUser(email: string) { const r = await db`select id from auth.users where lower(email) = ${email} limit 1`; return r.length ? r[0].id : null; },
   // refunds are requested here and paid back by Paul in the Stripe dashboard (no automatic money movement)

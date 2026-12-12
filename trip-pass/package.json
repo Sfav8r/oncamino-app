@@ -1,1 +1,16 @@
-{ "name": "oncamino-trip-pass", "private": true, "type": "module", "scripts": { "test": "node --test test/trip-pass.test.mjs" }, "devDependencies": { "@electric-sql/pglite": "^0.6.3" } }
+{
+  "name": "trippass",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "node --test test/trip-pass.test.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.3"
+  },
+  "type": "module"
+}
